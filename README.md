@@ -32,7 +32,7 @@ Si algo se registra mal, puedes anular un encuentro o una muerte. La anulación 
 Necesitas Raspberry Pi OS con Python 3.10 o posterior y [Tailscale](https://tailscale.com/) con Funnel activado.
 
 ```sh
-git clone https://github.com/JuegadorX/sincrolocke.git
+git clone https://github.com/JuegadorX/SincroLocke.git sincrolocke
 cd sincrolocke
 sudo ./despliegue/instalar.sh nombre.tu-red.ts.net
 sudo sincrolocke-gestion crear-admin TU_NOMBRE

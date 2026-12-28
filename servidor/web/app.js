@@ -1,5 +1,5 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
-const REPO = "https://github.com/JuegadorX/sincrolocke";
+const REPO = "https://github.com/JuegadorX/SincroLocke";
 const $ = s => document.querySelector(s);
 const vista = $("#vista"), ficha = $("#ficha");
 let yo = null, T = null, directo = null, pestana = "rutas", cajasDe = null, datos = null, turno = 0;
