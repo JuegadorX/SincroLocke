@@ -1,0 +1,79 @@
+"""SQLite. El historial es de solo añadir: lo imponen disparadores de la propia base de datos."""
+import os, sqlite3, threading
+from contextlib import contextmanager
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS usuarios(
+  id INTEGER PRIMARY KEY, nombre TEXT NOT NULL UNIQUE COLLATE NOCASE, clave TEXT NOT NULL,
+  admin INTEGER NOT NULL DEFAULT 0, creado INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sesiones(
+  huella TEXT PRIMARY KEY, usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  tipo TEXT NOT NULL CHECK(tipo IN('web','cliente')), caduca INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS invitaciones(
+  huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id));
+CREATE TABLE IF NOT EXISTS lockes(
+  id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, desde_bolas INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL,
+  parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER);
+CREATE TABLE IF NOT EXISTS jugadores(
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
+  entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER,
+  PRIMARY KEY(locke, usuario));
+CREATE TABLE IF NOT EXISTS encuentros(
+  id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
+  uid TEXT NOT NULL, especie INTEGER NOT NULL, nivel INTEGER NOT NULL, shiny INTEGER NOT NULL,
+  momento INTEGER NOT NULL, capturado INTEGER NOT NULL DEFAULT 0, anulado INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS un_encuentro_por_ruta ON encuentros(locke, usuario, lugar) WHERE anulado=0;
+CREATE TABLE IF NOT EXISTS muertes(
+  id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, uid TEXT NOT NULL,
+  especie INTEGER NOT NULL, mote TEXT NOT NULL, nivel INTEGER NOT NULL, lugar INTEGER NOT NULL,
+  rival INTEGER, momento INTEGER NOT NULL, anulado INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS una_muerte ON muertes(locke, usuario, uid) WHERE anulado=0;
+CREATE TABLE IF NOT EXISTS historial(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL, usuario INTEGER NOT NULL,
+  momento INTEGER NOT NULL, tipo TEXT NOT NULL, datos TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS historial_locke ON historial(locke, id);
+
+CREATE TRIGGER IF NOT EXISTS historial_no_cambia BEFORE UPDATE ON historial
+  BEGIN SELECT RAISE(ABORT,'el historial no se modifica'); END;
+CREATE TRIGGER IF NOT EXISTS historial_no_borra BEFORE DELETE ON historial
+  BEGIN SELECT RAISE(ABORT,'el historial no se borra'); END;
+CREATE TRIGGER IF NOT EXISTS muertes_no_borra BEFORE DELETE ON muertes
+  BEGIN SELECT RAISE(ABORT,'las muertes no se borran'); END;
+CREATE TRIGGER IF NOT EXISTS muertes_no_cambia BEFORE UPDATE OF locke,usuario,uid,especie,mote,nivel,lugar,rival,momento ON muertes
+  BEGIN SELECT RAISE(ABORT,'las muertes no se modifican'); END;
+CREATE TRIGGER IF NOT EXISTS encuentros_no_borra BEFORE DELETE ON encuentros
+  BEGIN SELECT RAISE(ABORT,'los encuentros no se borran'); END;
+CREATE TRIGGER IF NOT EXISTS encuentros_no_cambia BEFORE UPDATE OF locke,usuario,lugar,uid,especie,nivel,shiny,momento ON encuentros
+  BEGIN SELECT RAISE(ABORT,'los encuentros no se modifican'); END;
+"""
+
+
+class Base:
+    def __init__(self, carpeta):
+        os.makedirs(os.path.join(carpeta, "parches"), mode=0o700, exist_ok=True)
+        self.carpeta = carpeta
+        self.con = sqlite3.connect(os.path.join(carpeta, "sincrolocke.db"), check_same_thread=False, isolation_level=None)
+        self.con.row_factory = sqlite3.Row
+        self.cerrojo = threading.RLock()
+        self.con.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
+        self.con.executescript(ESQUEMA)
+
+    @contextmanager
+    def tx(self):
+        with self.cerrojo:
+            self.con.execute("BEGIN IMMEDIATE")
+            try:
+                yield self.con
+            except BaseException:
+                self.con.execute("ROLLBACK")
+                raise
+            self.con.execute("COMMIT")
+
+    def todo(self, sql, *a):
+        with self.cerrojo:
+            return [dict(f) for f in self.con.execute(sql, a)]
+
+    def uno(self, sql, *a):
+        with self.cerrojo:
+            f = self.con.execute(sql, a).fetchone()
+            return dict(f) if f else None

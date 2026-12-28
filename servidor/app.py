@@ -1,0 +1,369 @@
+"""Servidor de Sincrolocke. Escucha solo en 127.0.0.1; Tailscale Funnel pone delante el HTTPS."""
+import asyncio, contextlib, hashlib, json, logging, os, secrets, time
+from urllib.parse import urlsplit
+
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
+from starlette.exceptions import HTTPException
+from starlette.requests import ClientDisconnect
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from . import validar as v
+from .db import Base
+from .reglas import anotar, aplicar
+from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
+
+log = logging.getLogger("sincrolocke")
+AQUI = os.path.dirname(os.path.abspath(__file__))
+WEB = os.path.join(AQUI, "web")
+MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapas"]
+COOKIE = "__Host-sesion"
+DIA = 86400
+MAX_PARCHE = 128 * 2**20
+MAGIA = b"SLKP1\n"
+
+CABECERAS = {
+    "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; "
+                               "img-src 'self' https://raw.githubusercontent.com/PokeAPI/; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
+    "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Strict-Transport-Security": "max-age=31536000",
+}
+
+
+class Seguro:
+    """Cabeceras de seguridad, comprobación de Host y barrera anti-CSRF para todo lo que modifica algo."""
+
+    def __init__(self, app, hosts):
+        self.app, self.hosts = app, hosts
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        cab = {k.decode("latin1"): val.decode("latin1") for k, val in scope["headers"]}
+
+        async def enviar(m):
+            if m["type"] == "http.response.start":
+                puestas = {k.lower() for k, _ in m["headers"]}
+                extra = dict(CABECERAS)
+                if b"cache-control" not in puestas:
+                    extra["Cache-Control"] = "no-store" if scope["path"].startswith("/api/") else "no-cache"
+                m["headers"] = list(m["headers"]) + [(k.lower().encode(), x.encode()) for k, x in extra.items()]
+            await send(m)
+
+        host = cab.get("host", "")
+        motivo = None
+        if self.hosts and host.rsplit(":", 1)[0].lower() not in self.hosts:
+            motivo = "host"
+        elif scope["method"] not in ("GET", "HEAD"):
+            origen = cab.get("origin")
+            # La cabecera propia no la puede poner un formulario de otra web; el origen, si viene, debe ser el nuestro.
+            if cab.get("x-sincrolocke") != "1" or (origen and urlsplit(origen).netloc.lower() != host.lower()):
+                motivo = "origen"
+        if motivo:
+            return await JSONResponse({"error": "Petición no permitida"}, 403)(scope, receive, enviar)
+        await self.app(scope, receive, enviar)
+
+
+async def cuerpo(req, maximo):
+    if not req.headers.get("content-type", "").startswith("application/json"):
+        raise HTTPException(415, "Se esperaba JSON")
+    d = bytearray()
+    async for t in req.stream():
+        d += t
+        if len(d) > maximo:
+            raise HTTPException(413, "Demasiados datos")
+    try:
+        return json.loads(d)
+    except (ValueError, RecursionError):
+        raise HTTPException(400, "JSON no válido")
+
+
+def crear_app(carpeta, hosts=()):
+    db = Base(carpeta)
+    oyentes = {}                                  # locke -> {cola: usuario}
+    lim_ip, lim_usuario = Limite(15, 300), Limite(40, 3600)
+    lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
+
+    def ip(req):
+        # uvicorn solo escucha en 127.0.0.1, así que X-Forwarded-For lo ha escrito el propio Tailscale
+        return (req.headers.get("x-forwarded-for") or (req.client.host if req.client else "?")).split(",")[-1].strip()
+
+    def buscar(token, tipo):
+        if not token or len(token) > 100:
+            return None
+        return db.uno("SELECT u.id,u.nombre,u.admin FROM sesiones s JOIN usuarios u ON u.id=s.usuario WHERE s.huella=? AND s.tipo=? AND s.caduca>?",
+                      huella(token), tipo, int(time.time()))
+
+    def quien(req, admin=False):
+        u = buscar(req.cookies.get(COOKIE), "web")
+        if not u:
+            raise HTTPException(401, "Entra con tu cuenta")
+        if admin and not u["admin"]:
+            raise HTTPException(403, "Solo para el administrador")
+        return u
+
+    def quien_cliente(req):
+        t = req.headers.get("authorization", "")
+        u = buscar(t[7:], "cliente") if t.startswith("Bearer ") else None
+        if not u:
+            raise HTTPException(401, "Vuelve a entrar con tu cuenta")
+        return u
+
+    def cualquiera(req):
+        return quien_cliente(req) if "authorization" in req.headers else quien(req)
+
+    def el_locke(req):
+        l = db.uno("SELECT * FROM lockes WHERE id=?", req.path_params["id"])
+        if not l:
+            raise HTTPException(404, "Ese locke no existe")
+        return l
+
+    def abrir(usuario, tipo, dias):
+        t, ahora = token_nuevo(), int(time.time())
+        with db.tx() as c:
+            c.execute("DELETE FROM sesiones WHERE caduca<?", (ahora,))
+            c.execute("INSERT INTO sesiones VALUES(?,?,?,?)", (huella(t), usuario, tipo, ahora + dias * DIA))
+        return t
+
+    def con_cookie(datos, token):
+        r = JSONResponse(datos)
+        r.set_cookie(COOKIE, token, max_age=30 * DIA, path="/", secure=True, httponly=True, samesite="strict")
+        return r
+
+    def avisar(locke, nuevos):
+        for cola in list(oyentes.get(locke, ())):
+            for n in nuevos or [None]:
+                with contextlib.suppress(asyncio.QueueFull):
+                    cola.put_nowait(n)
+
+    async def credenciales(req):
+        d = v.dic(await cuerpo(req, 4096), dict(usuario=lambda x: v.texto(x, 40), clave=lambda x: v.texto(x, 200)))
+        if not lim_ip.permite(ip(req)) or not lim_usuario.permite(d["usuario"].lower()):
+            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+        u = db.uno("SELECT id,nombre,admin,clave FROM usuarios WHERE nombre=?", d["usuario"])
+        if not await run_in_threadpool(comprobar_clave, d["clave"], u and u["clave"]):
+            raise HTTPException(401, "Usuario o contraseña incorrectos")
+        return u
+
+    # --- cuentas ---
+    async def entrar(req):
+        u = await credenciales(req)
+        return con_cookie(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])), abrir(u["id"], "web", 30))
+
+    async def entrar_cliente(req):
+        u = await credenciales(req)
+        with db.tx() as c:                        # un solo lanzador por cuenta
+            c.execute("DELETE FROM sesiones WHERE usuario=? AND tipo='cliente'", (u["id"],))
+        return JSONResponse(dict(token=abrir(u["id"], "cliente", 90), nombre=u["nombre"]))
+
+    async def registro(req):
+        d = v.dic(await cuerpo(req, 4096), dict(invitacion=lambda x: v.texto(x, 100, 1), usuario=v.usuario, clave=v.clave))
+        if not lim_ip.permite(ip(req)):
+            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+        h, ahora = huella(d["invitacion"]), int(time.time())
+        vale = "SELECT 1 FROM invitaciones WHERE huella=? AND usada_por IS NULL AND caduca>?"
+        if not db.uno(vale, h, ahora):
+            raise HTTPException(403, "La invitación no vale o ya se ha usado")
+        clave = await run_in_threadpool(cifrar_clave, d["clave"])
+        with db.tx() as c:
+            if not c.execute(vale, (h, ahora)).fetchone():
+                raise HTTPException(403, "La invitación no vale o ya se ha usado")
+            if c.execute("SELECT 1 FROM usuarios WHERE nombre=?", (d["usuario"],)).fetchone():
+                raise HTTPException(409, "Ese nombre ya está cogido")
+            n = c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES(?,?,?)", (d["usuario"], clave, ahora)).lastrowid
+            c.execute("UPDATE invitaciones SET usada_por=? WHERE huella=?", (n, h))
+        return con_cookie(dict(id=n, nombre=d["usuario"], admin=False), abrir(n, "web", 30))
+
+    async def salir(req):
+        with db.tx() as c:
+            c.execute("DELETE FROM sesiones WHERE huella=?", (huella(req.cookies.get(COOKIE, "")),))
+        r = JSONResponse({})
+        r.delete_cookie(COOKIE, path="/", secure=True, httponly=True, samesite="strict")
+        return r
+
+    async def yo(req):
+        u = quien(req)
+        return JSONResponse(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])))
+
+    async def invitar(req):
+        quien(req, admin=True)
+        await cuerpo(req, 100)
+        t = token_nuevo()
+        with db.tx() as c:
+            c.execute("INSERT INTO invitaciones(huella,caduca) VALUES(?,?)", (huella(t), int(time.time()) + 7 * DIA))
+        return JSONResponse(dict(invitacion=t))
+
+    # --- lockes ---
+    PUBLICO = "id,nombre,desde_bolas,creado,parche_sha,base_sha,final_sha,final_tam"
+
+    async def lockes(req):
+        if req.method == "GET":
+            cualquiera(req)
+            return JSONResponse(db.todo(f"SELECT {PUBLICO},(SELECT count(*) FROM jugadores WHERE locke=lockes.id) jugadores FROM lockes ORDER BY id DESC"))
+        quien(req, admin=True)
+        d = v.dic(await cuerpo(req, 4096), dict(nombre=lambda x: v.texto(x.strip() if type(x) is str else x, 40, 1), desde_bolas=v.booleano))
+        with db.tx() as c:
+            n = c.execute("INSERT INTO lockes(nombre,desde_bolas,creado) VALUES(?,?,?)", (d["nombre"], d["desde_bolas"], int(time.time()))).lastrowid
+        return JSONResponse(dict(id=n))
+
+    async def parche(req):
+        if req.method == "GET":
+            u, l = cualquiera(req), el_locke(req)
+            if not l["parche"]:
+                raise HTTPException(404, "Este locke aún no tiene ROM")
+            if not lim_parche.permite(u["id"]):
+                raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
+            return FileResponse(os.path.join(carpeta, "parches", l["parche"]), media_type="application/octet-stream")
+        quien(req, admin=True)
+        l = el_locke(req)
+        if db.uno("SELECT 1 FROM jugadores WHERE locke=?", l["id"]):
+            raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
+        base, final = v.sha(req.headers.get("x-base")), v.sha(req.headers.get("x-final"))
+        tam = req.headers.get("x-tam", "")
+        tam = v.ent(int(tam) if tam.isascii() and tam.isdigit() and len(tam) < 12 else None, 1, 512 * 2**20)
+        nombre = secrets.token_hex(16)
+        ruta, h, n, inicio = os.path.join(carpeta, "parches", nombre), hashlib.sha256(), 0, b""
+        try:
+            with open(ruta, "xb") as f:
+                async for t in req.stream():
+                    n += len(t)
+                    if n > MAX_PARCHE:
+                        raise HTTPException(413, "El parche es demasiado grande")
+                    if len(inicio) < len(MAGIA):
+                        inicio = (inicio + t)[:len(MAGIA)]
+                    h.update(t)
+                    await run_in_threadpool(f.write, t)
+            if inicio != MAGIA:
+                raise HTTPException(400, "Eso no es un parche de Sincrolocke")
+            with db.tx() as c:
+                if c.execute("SELECT 1 FROM jugadores WHERE locke=?", (l["id"],)).fetchone():
+                    raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
+                c.execute("UPDATE lockes SET parche=?,parche_sha=?,base_sha=?,final_sha=?,final_tam=? WHERE id=?",
+                          (nombre, h.hexdigest(), base, final, tam, l["id"]))
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(ruta)
+            raise
+        if l["parche"]:
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(carpeta, "parches", l["parche"]))
+        return JSONResponse({})
+
+    async def ver(req):
+        quien(req)
+        l = el_locke(req)
+        ahora = int(time.time())
+        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto FROM jugadores j JOIN usuarios u ON u.id=j.usuario WHERE j.locke=? ORDER BY u.nombre", l["id"])
+        for j in jug:
+            j["estado"] = json.loads(j["estado"]) if j["estado"] else None
+            j["conectado"] = bool(j["visto"] and ahora - j["visto"] < 45)
+        his = db.todo("SELECT id,usuario,momento,tipo,datos FROM historial WHERE locke=? ORDER BY id DESC LIMIT 150", l["id"])
+        for x in his:
+            x["datos"] = json.loads(x["datos"])
+        return JSONResponse(dict(
+            locke={k: l[k] for k in ("id", "nombre", "desde_bolas", "final_sha", "creado")}, jugadores=jug, historial=his,
+            encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
+            muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
+
+    async def cajas(req):
+        quien(req)
+        f = db.uno("SELECT cajas FROM jugadores WHERE locke=? AND usuario=?", req.path_params["id"], req.path_params["usuario"])
+        return Response((f and f["cajas"]) or "[]", media_type="application/json")
+
+    async def anular(req):
+        """El administrador puede anular un encuentro o una muerte (un fallo, una partida de prueba...). Queda escrito."""
+        a = quien(req, admin=True)
+        l = el_locke(req)
+        d = v.dic(await cuerpo(req, 4096), dict(tipo=lambda x: x, id=v.rango(1, 2**53), motivo=lambda x: v.texto(x, 200, 3)))
+        tabla = {"encuentro": "encuentros", "muerte": "muertes"}.get(d["tipo"] if type(d["tipo"]) is str else "")
+        if not tabla:
+            raise v.Invalido("tipo no válido")
+        nuevos = []
+        with db.tx() as c:
+            f = c.execute(f"SELECT usuario,especie,lugar FROM {tabla} WHERE id=? AND locke=? AND anulado=0", (d["id"], l["id"])).fetchone()
+            if not f:
+                raise HTTPException(404, "No existe o ya estaba anulado")
+            c.execute(f"UPDATE {tabla} SET anulado=1 WHERE id=?", (d["id"],))
+            anotar(c, l["id"], f["usuario"], "anulado", dict(que=d["tipo"], especie=f["especie"], lugar=f["lugar"], por=a["nombre"], motivo=d["motivo"]), nuevos)
+        avisar(l["id"], nuevos)
+        return JSONResponse({})
+
+    async def directo(req):
+        u = quien(req)
+        l = el_locke(req)
+        colas = oyentes.setdefault(l["id"], {})
+        if sum(x == u["id"] for x in colas.values()) >= 6:
+            raise HTTPException(429, "Demasiadas pestañas abiertas")
+        token = req.cookies.get(COOKIE)
+
+        async def emitir():
+            cola = asyncio.Queue(100)
+            colas[cola] = u["id"]              # aquí dentro, para que siempre se quite al cortar
+            try:
+                yield "retry: 3000\n\n"
+                while True:
+                    try:
+                        n = await asyncio.wait_for(cola.get(), 20)
+                        yield f"data: {json.dumps(n, ensure_ascii=False)}\n\n"
+                    except asyncio.TimeoutError:
+                        if not buscar(token, "web"):
+                            return
+                        yield ": sigo aquí\n\n"
+            finally:
+                colas.pop(cola, None)
+        return StreamingResponse(emitir(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+    # --- lanzador ---
+    async def datos(req):
+        u, l = quien_cliente(req), el_locke(req)
+        if not lim_datos.permite(u["id"]):
+            raise HTTPException(429, "Demasiados envíos")
+        d = v.envio(await cuerpo(req, 2 * 2**20))
+
+        def guardar():
+            with db.tx() as c:
+                return aplicar(c, l, u["id"], d, MAPAS)
+        nuevos = await run_in_threadpool(guardar)
+        if nuevos or "estado" in d or "cajas" in d:
+            avisar(l["id"], nuevos)
+        return JSONResponse({})
+
+    async def portada(req):
+        return FileResponse(os.path.join(WEB, "index.html"))
+
+    async def error_http(req, e):
+        return JSONResponse(dict(error=e.detail), e.status_code)
+
+    async def error_datos(req, e):
+        return JSONResponse(dict(error=str(e)), 400)
+
+    async def cortado(req, e):
+        return Response(status_code=400)
+
+    async def error_interno(req, e):
+        log.exception("Error interno en %s", req.url.path)
+        return JSONResponse(dict(error="Error interno del servidor"), 500)
+
+    L = "/api/lockes/{id:int}"
+    app = Starlette(routes=[
+        Route("/", portada),
+        Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
+        Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
+        Route("/api/invitaciones", invitar, methods=["POST"]),
+        Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]),
+        Route(L + "/directo", directo), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
+        Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
+        Mount("/", StaticFiles(directory=WEB)),
+    ], exception_handlers={HTTPException: error_http, v.Invalido: error_datos, ClientDisconnect: cortado, Exception: error_interno})
+    app.state.db = db
+    return Seguro(app, {h.strip().lower() for h in hosts if h.strip()})
+
+
+def app():
+    """Fábrica para uvicorn: uvicorn --factory servidor.app:app"""
+    os.umask(0o077)
+    return crear_app(os.environ.get("SINCROLOCKE_DATOS", "datos"), os.environ.get("SINCROLOCKE_HOSTS", "").split(","))

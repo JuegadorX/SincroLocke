@@ -1,0 +1,23 @@
+# Nada de juegos, partidas, emuladores ni secretos en el repositorio
+*.nds
+*.sav
+*.dsv
+*.ml?
+*.slkp
+*.exe
+*.dll
+*.db
+*.db-*
+*.key
+*.pem
+.env*
+datos/
+lockes/
+config.json
+__pycache__/
+.venv/
+venv/
+build/
+dist/
+*.spec
+.pytest_cache/

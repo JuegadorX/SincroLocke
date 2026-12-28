@@ -1,0 +1,36 @@
+"""Tareas de administración desde la propia máquina: python -m servidor.gestion crear-admin NOMBRE | clave NOMBRE"""
+import getpass, os, sys, time
+
+from . import validar as v
+from .db import Base
+from .seguridad import cifrar_clave
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("crear-admin", "clave"):
+        sys.exit(__doc__)
+    os.umask(0o077)
+    db = Base(os.environ.get("SINCROLOCKE_DATOS", "datos"))
+    try:
+        nombre = v.usuario(sys.argv[2])
+        clave = v.clave(getpass.getpass("Contraseña (mínimo 10 caracteres): "))
+    except v.Invalido as e:
+        sys.exit(str(e))
+    if clave != getpass.getpass("Repítela: "):
+        sys.exit("No coinciden.")
+    with db.tx() as c:
+        if sys.argv[1] == "crear-admin":
+            if c.execute("SELECT 1 FROM usuarios WHERE nombre=?", (nombre,)).fetchone():
+                sys.exit("Ese usuario ya existe.")
+            c.execute("INSERT INTO usuarios(nombre,clave,admin,creado) VALUES(?,?,1,?)", (nombre, cifrar_clave(clave), int(time.time())))
+        else:
+            f = c.execute("SELECT id FROM usuarios WHERE nombre=?", (nombre,)).fetchone()
+            if not f:
+                sys.exit("No existe ese usuario.")
+            c.execute("UPDATE usuarios SET clave=? WHERE id=?", (cifrar_clave(clave), f["id"]))
+            c.execute("DELETE FROM sesiones WHERE usuario=?", (f["id"],))
+    print("Hecho.")
+
+
+if __name__ == "__main__":
+    main()

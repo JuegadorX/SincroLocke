@@ -1,0 +1,47 @@
+[Unit]
+Description=Sincrolocke
+After=network.target
+
+[Service]
+User=sincrolocke
+Group=sincrolocke
+WorkingDirectory=/opt/sincrolocke
+Environment=SINCROLOCKE_DATOS=/var/lib/sincrolocke PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+EnvironmentFile=/etc/sincrolocke.conf
+ExecStart=/opt/sincrolocke/venv/bin/python -m uvicorn --factory servidor.app:app --host 127.0.0.1 --port 8765 --no-server-header --no-access-log --limit-concurrency 200 --timeout-graceful-shutdown 5
+Restart=always
+RestartSec=3
+UMask=0077
+MemoryMax=512M
+TasksMax=100
+
+# Aunque alguien encontrara un fallo, desde aquí solo puede tocar su propia carpeta de datos
+StateDirectory=sincrolocke
+StateDirectoryMode=0700
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

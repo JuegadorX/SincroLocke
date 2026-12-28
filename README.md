@@ -1,0 +1,74 @@
+# Sincrolocke
+
+Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Cada uno juega en su ordenador con melonDS y un lanzador lee la partida mientras juega. En la web del grupo se ve al momento:
+
+- el primer Pokémon de cada ruta y si se capturó
+- quién ha muerto, dónde y contra qué
+- el equipo y las cajas de cada jugador, con naturaleza, habilidad, movimientos, IV y EV
+- avisos cuando algo huele a trampa
+
+El repositorio no incluye ningún juego ni emulador. Cada jugador necesita su propia copia de HeartGold y [melonDS](https://melonds.kuribo64.net/).
+
+## Para jugar
+
+1. Abre el enlace de invitación que te pase el administrador y crea tu cuenta.
+2. Descarga `Sincrolocke.exe` de la sección Releases y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
+3. Ábrelo, entra con tu cuenta, elige tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
+
+Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windows puede avisar la primera vez. Cada versión publica su SHA-256, y también puedes ejecutar el código directamente con `python sincrolocke.pyw` (Python 3.11, sin instalar nada más).
+
+## Para el administrador
+
+1. Randomiza tu HeartGold, por ejemplo con [Universal Pokemon Randomizer ZX](https://github.com/Ajarmar/universal-pokemon-randomizer-zx).
+2. En la web, crea un locke y elige la ROM original y la randomizada. El navegador calcula las diferencias y sube solo eso: la ROM no sale de tu ordenador.
+3. Crea una invitación para cada amigo. Sirve una vez y caduca a los 7 días.
+
+Todos tienen que partir de la misma edición e idioma que tú. El lanzador comprueba con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, la ROM del locke ya no se puede cambiar.
+
+Si algo se registra mal, puedes anular un encuentro o una muerte. La anulación queda en el historial con tu nombre y el motivo.
+
+## Instalar el servidor en una Raspberry Pi
+
+Necesitas Raspberry Pi OS con Python 3.10 o posterior y [Tailscale](https://tailscale.com/) con Funnel activado.
+
+```sh
+git clone https://github.com/JuegadorX/sincrolocke.git
+cd sincrolocke
+sudo ./despliegue/instalar.sh nombre.tu-red.ts.net
+sudo sincrolocke-gestion crear-admin TU_NOMBRE
+sudo tailscale funnel --bg 8765
+```
+
+Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
+
+## Qué detecta y qué no
+
+| Situación | Qué pasa |
+| --- | --- |
+| Cerrar sin guardar tras una muerte | La muerte ya está enviada y no se borra. Si se pierden más de 5 minutos de juego, además hay aviso |
+| Cargar un estado del emulador | Aviso: el reloj del juego retrocede |
+| Usar a un Pokémon muerto | Aviso |
+| Capturar un segundo Pokémon en la ruta | Aviso |
+| Jugar sin el lanzador | Aviso al volver, si ha avanzado el tiempo de juego |
+| Trucos de melonDS activados | Aviso |
+| Quedarse sin internet | Se guarda todo y se envía al volver la conexión |
+
+Los avisos no castigan a nadie: el grupo decide. Un cierre inesperado del emulador también puede provocar uno.
+
+**Límite importante:** el lanzador se ejecuta en el ordenador del jugador. Alguien con conocimientos de programación podría modificarlo y enviar datos falsos. Esto frena las trampas habituales entre amigos, no a un atacante decidido.
+
+Está probado con HeartGold en español y melonDS 1.1 en Windows. SoulSilver y otros idiomas usan las mismas estructuras, pero no se han probado.
+
+## Desarrollo
+
+```sh
+python -m pip install --require-hashes -r requisitos.txt
+python -m pip install --require-hashes -r requisitos-pruebas.txt
+python -m pytest
+python -m servidor.gestion crear-admin yo
+python -m uvicorn --factory servidor.app:app --port 8765
+```
+
+`servidor/` es la API y la web, `cliente/` el lanzador y `despliegue/` el servicio de systemd. La seguridad se explica en [SECURITY.md](SECURITY.md).
+
+Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.
