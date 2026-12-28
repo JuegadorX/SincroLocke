@@ -12,8 +12,8 @@ El repositorio no incluye ningún juego ni emulador. Cada jugador necesita su pr
 ## Para jugar
 
 1. Entra en la web del grupo, pulsa **Crear cuenta** y dile tu nombre de usuario al administrador para que te añada al locke.
-2. Descarga `Sincrolocke.exe` de la sección Releases y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
-3. Ábrelo y entra con la dirección de la web y tu cuenta. Solo hace falta una vez.
+2. En la misma web, descarga el lanzador y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
+3. Ábrelo y entra con tu cuenta. Solo hace falta una vez. El exe genérico de Releases pide además la dirección de la web.
 4. Elige el locke, indica dónde están tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
 
 Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windows puede avisar la primera vez. Cada versión publica su SHA-256, y también puedes ejecutar el código directamente con `python sincrolocke.pyw` (Python 3.11, sin instalar nada más).
@@ -50,6 +50,18 @@ sudo tailscale funnel --bg --https=10000 8767
 La dirección sería entonces `https://nombre.tu-red.ts.net:10000`. Las webs que comparten nombre reciben también las cookies de las demás, así que publica ahí solo servicios tuyos.
 
 Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Para borrar una cuenta que no está en ningún locke: `sudo sincrolocke-gestion borrar SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
+
+### Un exe que ya sepa la dirección
+
+La web ofrece el exe de Releases, que pregunta la dirección. Para que no la pregunte, constrúyelo en Windows con tu dirección dentro y vuelve a lanzar `instalar.sh`:
+
+```sh
+echo https://nombre.tu-red.ts.net > cliente/servidor.txt
+python -m pip install --require-hashes -r requisitos-exe.txt
+python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --add-data cliente/icono.ico:cliente --add-data cliente/servidor.txt:cliente --distpath lanzador --name Sincrolocke sincrolocke.pyw
+```
+
+`cliente/servidor.txt` y `lanzador/` no se suben al repositorio. Copia la carpeta `lanzador` a la Raspberry, junto al resto del código.
 
 ## Qué detecta y qué no
 

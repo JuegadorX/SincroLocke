@@ -179,6 +179,18 @@ def test_csrf_host_y_cabeceras(m):
     assert "script-src 'self'" in r.headers["content-security-policy"] and r.headers["x-frame-options"] == "DENY"
 
 
+def test_descargar_el_lanzador(m, tmp_path, monkeypatch):
+    monkeypatch.setattr("servidor.app.LANZADOR", str(tmp_path / "x.exe"))
+    pide = lambda c: c.get("/api/lanzador", follow_redirects=False)
+    assert pide(m.nuevo()).status_code == 401
+    r = pide(m.ana)
+    assert r.status_code == 302 and r.headers["location"].startswith("https://github.com/")
+    (tmp_path / "x.exe").write_bytes(b"MZ")
+    r = pide(m.ana)
+    assert r.content == b"MZ" and r.headers["content-disposition"] == 'attachment; filename="Sincrolocke.exe"'
+    assert pide(m.nuevo()).status_code == 401
+
+
 def test_fuerza_bruta(m):
     n = m.nuevo()
     r = [n.post("/api/entrar", json=dict(usuario="ana", clave="mala-mala-mala")).status_code for _ in range(16)]

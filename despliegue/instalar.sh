@@ -32,6 +32,9 @@ cp -r --no-preserve=all "$aqui/servidor" "$destino/servidor.nuevo"
 "$destino/venv/bin/python" -m pip install --quiet --disable-pip-version-check --require-hashes --only-binary :all: -r "$aqui/requisitos.txt"
 rm -rf "$destino/servidor"
 mv "$destino/servidor.nuevo" "$destino/servidor"
+if [[ -f "$aqui/lanzador/Sincrolocke.exe" ]]; then      # opcional: el exe que se descarga desde la web
+    install -D -m 644 "$aqui/lanzador/Sincrolocke.exe" "$destino/lanzador/Sincrolocke.exe"
+fi
 
 printf 'SINCROLOCKE_HOSTS=%s\nSINCROLOCKE_PUERTO=%s\n' "$host" "$puerto" > /etc/sincrolocke.conf
 install -m 644 "$aqui/despliegue/sincrolocke.service" /etc/systemd/system/sincrolocke.service

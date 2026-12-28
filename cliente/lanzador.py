@@ -4,12 +4,22 @@ from tkinter import filedialog, messagebox
 
 from .nucleo import Sesion, cargar_ajustes, guardar_ajustes, preparar_rom
 from .parche import ParcheMalo
-from .red import Rechazado, Servidor, SinRed
+from .red import Rechazado, Servidor, SinRed, normalizar
 
 PAPEL, HOJA, TINTA, SUAVE, LINEA = "#171926", "#20233a", "#f0ead9", "#a5a5b8", "#3a3e5a"
 ORO, BIEN, MAL = "#f0b93e", "#58c07a", "#f0837a"
 LETRA, NEGRITA = "Segoe UI", "Segoe UI Semibold"
-ICONO = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cliente", "icono.ico")
+AQUI = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cliente")
+ICONO = os.path.join(AQUI, "icono.ico")
+
+
+def direccion_fija():
+    """Si el exe se construyó con cliente/servidor.txt, ya sabe a qué web conectarse y no la pregunta."""
+    try:
+        with open(os.path.join(AQUI, "servidor.txt"), encoding="utf8") as f:
+            return normalizar(f.read())
+    except (OSError, ValueError):
+        return None
 
 
 class Ventana(tk.Tk):
@@ -22,6 +32,10 @@ class Ventana(tk.Tk):
         self.resizable(False, False)
         self.adornar()
         self.a, self.cola, self.jugando = cargar_ajustes(), queue.Queue(), False
+        self.fija = direccion_fija()
+        if self.fija and self.a.get("servidor") != self.fija:   # la sesión guardada era de otra web
+            self.a.pop("token", None)
+            self.a["servidor"] = self.fija
         self.v = {k: tk.StringVar(value=self.a.get(k, "")) for k in ("servidor", "usuario", "melonds", "original")}
         self.v["clave"], self.texto = tk.StringVar(), tk.StringVar()
         self.cabecera = tk.Frame(self, bg=HOJA)
@@ -157,7 +171,8 @@ class Ventana(tk.Tk):
         self.pantalla_nueva(False)
         p = self.panel()
         self.rotulo(p, "Entra en Sincrolocke", 17, letra=NEGRITA).pack(fill="x", pady=(0, self.px(12)))
-        campos = [self.campo(p, "Dirección de la web", "servidor"), self.campo(p, "Usuario", "usuario"), self.campo(p, "Contraseña", "clave", show="•")]
+        campos = [] if self.fija else [self.campo(p, "Dirección de la web", "servidor")]
+        campos += [self.campo(p, "Usuario", "usuario"), self.campo(p, "Contraseña", "clave", show="•")]
         for c in campos:
             c.bind("<Return>", lambda _: self.entrar())
         borde, self.b = self.boton(p, "Entrar", self.entrar, principal=True, grande=True)
@@ -171,7 +186,7 @@ class Ventana(tk.Tk):
             return
         self.decir("Entrando…")
         self.activar(self.b, False)
-        url, u, c = self.v["servidor"].get(), self.v["usuario"].get().strip(), self.v["clave"].get()
+        url, u, c = self.fija or self.v["servidor"].get(), self.v["usuario"].get().strip(), self.v["clave"].get()
         self.v["clave"].set("")
 
         def trabajo():

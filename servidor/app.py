@@ -6,7 +6,7 @@ from starlette.applications import Starlette
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
-from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
@@ -18,6 +18,8 @@ from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuev
 log = logging.getLogger("sincrolocke")
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
+LANZADOR = os.path.join(os.path.dirname(AQUI), "lanzador", "Sincrolocke.exe")
+VERSIONES = "https://github.com/JuegadorX/SincroLocke/releases/latest"
 MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapas"]
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
@@ -356,6 +358,15 @@ def crear_app(carpeta, hosts=()):
             avisar(l["id"], nuevos)
         return JSONResponse({})
 
+    async def lanzador(req):
+        """El exe de este servidor, que ya lleva su dirección dentro. Si no se ha instalado, el genérico de GitHub."""
+        u = quien(req)
+        if not os.path.isfile(LANZADOR):
+            return RedirectResponse(VERSIONES, 302)
+        if not lim_parche.permite(u["id"]):
+            raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
+        return FileResponse(LANZADOR, media_type="application/octet-stream", filename="Sincrolocke.exe")
+
     async def portada(req):
         return FileResponse(os.path.join(WEB, "index.html"))
 
@@ -377,6 +388,7 @@ def crear_app(carpeta, hosts=()):
         Route("/", portada),
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
+        Route("/api/lanzador", lanzador),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),

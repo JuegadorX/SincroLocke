@@ -1,5 +1,4 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
-const REPO = "https://github.com/JuegadorX/SincroLocke";
 const $ = s => document.querySelector(s);
 const vista = $("#vista"), ficha = $("#ficha");
 let yo = null, T = null, directo = null, pestana = "rutas", cajasDe = null, datos = null, turno = 0;
@@ -70,8 +69,8 @@ async function pantallaLockes() {
       h("span.suave", {}, !x.final_sha ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
       : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
     h("section.panel", {}, h("h2", {}, "Cómo jugar"), h("ol.pasos", {},
-      h("li", {}, "Descarga el ", h("a", { href: REPO + "/releases/latest", rel: "noopener", target: "_blank" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
-      h("li", {}, "Entra en el lanzador con esta dirección: ", h("b", {}, location.origin), " y tu misma cuenta."),
+      h("li", {}, "Descarga el ", h("a", { href: "/api/lanzador" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
+      h("li", {}, "Entra en el lanzador con esta misma cuenta. Si te pide la dirección de la web, es ", h("b", {}, location.origin), "."),
       h("li", {}, "Elige el locke y pulsa «Jugar». Él prepara la ROM y envía tus datos mientras juegas."))),
     yo.admin && nuevoLocke(l.filter(x => !x.final_sha)));
 }

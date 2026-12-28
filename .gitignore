@@ -21,3 +21,5 @@ build/
 dist/
 *.spec
 .pytest_cache/
+cliente/servidor.txt
+lanzador/
