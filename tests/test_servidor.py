@@ -108,8 +108,8 @@ def test_sin_estar_en_el_locke_no_se_ve(m):
 
 
 def test_miembros(m):
-    f = lambda: {u["nombre"]: u["dentro"] for u in m.jefe.get(f"/api/lockes/{m.id}/miembros").json()}
-    assert f() == {"ana": 1, "jefe": 1} and set(m.jefe.get(f"/api/lockes/{m.id}/miembros").json()[0]) == {"id", "nombre", "dentro"}
+    f = lambda: {u["nombre"]: u["dentro"] for u in m.jefe.get(f"/api/lockes/{m.id}/miembros").json()["cuentas"]}
+    assert f() == {"ana": 1, "jefe": 1} and set(m.jefe.get(f"/api/lockes/{m.id}/miembros").json()["cuentas"][0]) == {"id", "nombre", "dentro", "rom"}
     yo = m.jefe.get("/api/yo").json()["id"]
     assert [m.mete(999), m.mete("1"), m.mete(yo, 1), m.mete(yo, False)] == [404, 400, 400, 200] and f() == {"ana": 1, "jefe": 0}
     assert m.jefe.get(f"/api/lockes/{m.id}").status_code == 200     # el administrador ve aunque no juegue
@@ -123,11 +123,14 @@ def test_actualizar_una_base_antigua(m):
     m.manda(envio())
     with m.db.tx() as c:
         c.execute("DROP TABLE miembros")
+        c.execute("DROP TABLE roms")
+        c.execute("ALTER TABLE lockes DROP COLUMN gen")
         c.execute("CREATE TABLE invitaciones(huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id))")
         c.execute("INSERT INTO invitaciones VALUES('x',1,?)", (m.ana_id,))
         c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES('mirona','x',0)")
     q = "SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario ORDER BY 1"
     b = Base(str(m.dir))
+    assert b.todo("SELECT gen FROM lockes") == [{"gen": None}] and b.todo("SELECT * FROM roms") == []
     assert [f["nombre"] for f in b.todo(q)] == ["ana", "jefe"] and len(b.todo("SELECT * FROM historial")) == 1
     with b.tx() as c:
         c.execute("DELETE FROM miembros")
@@ -221,6 +224,41 @@ def test_parche(m):
     assert m.jefe.put(u, content=d, headers=cab).status_code == 409
 
 
+def test_una_rom_por_jugador(m):
+    u, base = f"/api/lockes/{m.id}", "a" * 64
+    sube = lambda n, b=base, **k: m.jefe.post(u + "/roms", content=b"SLKP1\n" + n.encode(), headers={"X-Base": b, "X-Final": hashlib.sha256(n.encode()).hexdigest(), "X-Tam": "1000", "X-Gen": "9", **k}).status_code
+    estado = lambda: (lambda r: ({c["nombre"]: c["rom"] for c in r["cuentas"]}, r["libres"], r["comun"]))(m.jefe.get(u + "/miembros").json())
+    ficheros = lambda: len(list((m.dir / "parches").iterdir()))
+    assert m.ana.post(u + "/roms", content=b"SLKP1\nx").status_code == 403
+    assert m.lanz.get("/api/lockes").json()[0]["final_sha"] is None and m.lanz.get(u + "/parche").status_code == 404
+    assert [sube("uno"), sube("uno"), sube("dos"), sube("tres")] == [200] * 4 and ficheros() == 3         # la repetida no cuenta
+    assert [sube("x", "b" * 64), sube("x", **{"X-Gen": "12"}), sube("x", **{"X-Gen": "-1"})] == [409, 400, 400] and ficheros() == 3
+    assert estado() == ({"ana": 1, "jefe": 1}, 1, False)
+    # cada uno recibe la suya, y siempre la misma
+    otro = m.nuevo()
+    otro.headers["Authorization"] = "Bearer " + otro.post("/api/cliente/entrar", json=dict(usuario="jefe", clave=CLAVE)).json()["token"]
+    a, b = m.lanz.get(u + "/parche").content, otro.get(u + "/parche").content
+    assert a != b and a == m.lanz.get(u + "/parche").content
+    l = m.lanz.get("/api/lockes").json()[0]
+    assert (l["parche_sha"], l["final_sha"]) == (hashlib.sha256(a).hexdigest(), hashlib.sha256(a[6:]).hexdigest()) and l["final_sha"] != otro.get("/api/lockes").json()[0]["final_sha"]
+    assert {j["nombre"]: (j["rom"], j["gen"]) for j in m.ver()["jugadores"]} == {"ana": (True, 9), "jefe": (True, 9)}
+    assert "sha" not in m.ana.get(u).text
+    # sacar a alguien libera su ROM solo si no ha jugado
+    m.manda(envio())
+    assert m.mete(m.ana_id, False) == 200 and estado()[1] == 1
+    assert m.mete(m.ana_id) == 200 and m.lanz.get(u + "/parche").content == a
+    n = [m.nuevo().post("/api/registro", json=dict(usuario=x, clave=CLAVE)).json()["id"] for x in ("eva", "luz")]
+    assert m.mete(n[0]) == m.mete(n[1]) == 200 and estado() == ({"ana": 1, "eva": 1, "jefe": 1, "luz": 0}, 0, False)
+    assert m.mete(n[0], False) == 200 and estado()[0]["luz"] == 1                                         # la de eva pasa a luz
+    assert m.mete(n[0]) == 200 and estado()[0]["eva"] == 0 and sube("cuatro") == 200 and estado()[0]["eva"] == 1
+    # los dos tipos de locke no se mezclan
+    cab = {"X-Base": base, "X-Final": "c" * 64, "X-Tam": "1000"}
+    assert m.jefe.put(u + "/parche", content=b"SLKP1\nz", headers=cab).status_code == 409
+    v = f'/api/lockes/{m.jefe.post("/api/lockes", json=dict(nombre="Otro", desde_bolas=True)).json()["id"]}'
+    assert m.jefe.put(v + "/parche", content=b"SLKP1\nz", headers=cab).status_code == 200
+    assert m.jefe.post(v + "/roms", content=b"SLKP1\ny", headers=cab).status_code == 409
+
+
 # --- reglas ---
 
 def test_primer_encuentro_no_se_repite(m):
@@ -301,6 +339,10 @@ def test_datos_falsos_rechazados(m):
     r = m.lanz.post(f"/api/cliente/lockes/{m.id}/datos", content=b"[" * 100000, headers={"Content-Type": "application/json"})
     assert r.status_code == 400
     assert [j["estado"] for j in m.ver()["jugadores"]] == [None, None]
+
+
+def test_amistad_opcional(m):
+    assert [m.manda(envio(equipo=[mon(**k)])).status_code for k in ({}, dict(amistad=255), dict(amistad=256))] == [200, 200, 400]
 
 
 def test_cajas_y_tamano(m):

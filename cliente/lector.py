@@ -63,7 +63,7 @@ def pokemon(b, curvas=None):
     iv = struct.unpack_from("<I", B, 0x10)[0]
     r = dict(
         uid="%08x%s" % (pid, "s" if especie == 292 else ""),    # Shedinja comparte identificador con Ninjask
-        especie=especie, mote=texto(N[:22]), objeto=objeto, exp=exp, habilidad=A[0xD], naturaleza=pid % 25,
+        especie=especie, mote=texto(N[:22]), objeto=objeto, exp=exp, amistad=A[0xC], habilidad=A[0xD], naturaleza=pid % 25,
         movs=[m for m in struct.unpack_from("<4H", B) if m], ivs=[iv >> 5 * i & 31 for i in range(6)], evs=list(A[0x10:0x16]),
         shiny=((ot >> 16) ^ (ot & 0xFFFF) ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8, huevo=bool(iv >> 30 & 1),
         genero=B[0x18] >> 1 & 3, forma=B[0x18] >> 3, lugar=struct.unpack_from("<H", B, 0x1E)[0], nivel_captura=D[0x1C] & 127)

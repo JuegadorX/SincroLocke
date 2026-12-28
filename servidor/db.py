@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS sesiones(
   tipo TEXT NOT NULL CHECK(tipo IN('web','cliente')), caduca INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lockes(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, desde_bolas INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL,
-  parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER);
+  parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER, gen INTEGER);
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER,
@@ -19,6 +19,10 @@ CREATE TABLE IF NOT EXISTS jugadores(
 CREATE TABLE IF NOT EXISTS miembros(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   PRIMARY KEY(locke, usuario));
+CREATE TABLE IF NOT EXISTS roms(              -- lockes con una ROM distinta por jugador; usuario vacío = sin repartir
+  id INTEGER PRIMARY KEY, locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER REFERENCES usuarios(id),
+  parche TEXT NOT NULL, parche_sha TEXT NOT NULL, base_sha TEXT NOT NULL, final_sha TEXT NOT NULL, final_tam INTEGER NOT NULL, gen INTEGER,
+  UNIQUE(locke, final_sha), UNIQUE(locke, usuario));
 CREATE TABLE IF NOT EXISTS encuentros(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
   uid TEXT NOT NULL, especie INTEGER NOT NULL, nivel INTEGER NOT NULL, shiny INTEGER NOT NULL,
@@ -64,6 +68,8 @@ class Base:
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
             c.execute("DROP TABLE IF EXISTS invitaciones")
+            if "gen" not in [f["name"] for f in c.execute("PRAGMA table_info(lockes)")]:
+                c.execute("ALTER TABLE lockes ADD COLUMN gen INTEGER")
 
     @contextmanager
     def tx(self):

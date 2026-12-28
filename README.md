@@ -7,6 +7,8 @@ Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Cada un
 - el equipo y las cajas de cada jugador, con naturaleza, habilidad, movimientos, IV y EV
 - avisos cuando algo huele a trampa
 
+Y con un botón, el equipo vivo de cualquiera sale listo para importarlo en [Pokémon Showdown](https://play.pokemonshowdown.com/) y hacer torneos.
+
 El repositorio no incluye ningún juego ni emulador. Cada jugador necesita su propia copia de HeartGold y [melonDS](https://melonds.kuribo64.net/).
 
 ## Para jugar
@@ -20,11 +22,23 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 
 ## Para el administrador
 
-1. Randomiza tu HeartGold, por ejemplo con [Universal Pokemon Randomizer ZX](https://github.com/Ajarmar/universal-pokemon-randomizer-zx).
-2. En la web, crea un locke y elige la ROM original y la randomizada. El navegador calcula las diferencias y sube solo eso: la ROM no sale de tu ordenador.
+1. Randomiza tu HeartGold, por ejemplo con [Universal Pokemon Randomizer ZX](https://github.com/Ajarmar/universal-pokemon-randomizer-zx): una vez por jugador para que cada uno tenga su semilla, o una sola para todos.
+2. En la web, crea un locke y elige la ROM original y las randomizadas. El navegador calcula las diferencias y sube solo eso: las ROM no salen de tu ordenador. Si hay varias, el servidor reparte una al azar a cada jugador.
 3. Pasa la dirección de la web a tus amigos para que creen su cuenta. Después, dentro del locke, pulsa **Añadir jugadores** y marca quién juega.
 
-Todos tienen que partir de la misma edición e idioma que tú. El lanzador comprueba con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, la ROM del locke ya no se puede cambiar.
+Todos tienen que partir de la misma edición e idioma que tú. El lanzador comprueba con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, su ROM ya no se puede cambiar. Si después entra más gente en un locke con ROM distintas, añade más desde **Añadir jugadores**.
+
+### Varias ROM con los mismos ajustes
+
+Guarda tus ajustes en el randomizador (**Save Settings**) y repite esta orden cambiando el nombre de salida. Cada vez usa una semilla nueva:
+
+```sh
+java -Xmx4096M -jar PokeRandoZX.jar cli -s ajustes.rnqs -i original.nds -o jugador_1.nds
+```
+
+### Torneos en Showdown
+
+**Exportar a Showdown** copia especie, mote, nivel, habilidad, objeto, naturaleza, IV, EV, felicidad y movimientos. Los muertos y los huevos no van. La web compara la ROM con cada generación y dice en qué formato *Custom Game* jugar para que coincidan las estadísticas y los movimientos. Si el randomizador ha puesto estadísticas base aleatorias, avisa: Showdown no puede copiarlas.
 
 Si algo se registra mal, puedes anular un encuentro o una muerte. La anulación queda en el historial con tu nombre y el motivo.
 

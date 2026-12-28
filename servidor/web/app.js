@@ -66,13 +66,29 @@ async function pantallaLockes() {
   mostrar(
     h("h1", {}, "Lockes"),
     l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
-      h("span.suave", {}, !x.final_sha ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
+      h("span.suave", {}, !x.final_sha && !x.roms ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
       : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
     h("section.panel", {}, h("h2", {}, "Cómo jugar"), h("ol.pasos", {},
       h("li", {}, "Descarga el ", h("a", { href: "/api/lanzador" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
       h("li", {}, "Entra en el lanzador con esta misma cuenta. Si te pide la dirección de la web, es ", h("b", {}, location.origin), "."),
       h("li", {}, "Elige el locke y pulsa «Jugar». Él prepara la ROM y envía tus datos mientras juegas."))),
-    yo.admin && nuevoLocke(l.filter(x => !x.final_sha)));
+    yo.admin && nuevoLocke(l.filter(x => !x.final_sha && !x.roms)));
+}
+
+async function subirRoms(id, original, randomizadas, estado, comun) {
+  for (const [i, b] of randomizadas.entries()) {
+    const cual = randomizadas.length > 1 ? ` ${i + 1} de ${randomizadas.length}` : "";
+    estado(`Comparando la ROM${cual}…`);
+    const p = await new Promise((si, no) => {
+      const w = new Worker("/parche.js", { type: "module" });
+      w.onmessage = e => { w.terminate(); e.data.ok ? si(e.data.ok) : no(Error(`${b.name}: ${e.data.error}`)); };
+      w.onerror = () => { w.terminate(); no(Error("No se han podido comparar las ROM.")); };
+      w.postMessage([original, b]);
+    });
+    estado(`Subiendo la ROM${cual}…`);
+    await api(`/lockes/${id}/${comun ? "parche" : "roms"}`, undefined, { method: comun ? "PUT" : "POST", body: p.parche,
+      headers: { "X-Sincrolocke": "1", "X-Base": p.base, "X-Final": p.final, "X-Tam": String(p.tam), "X-Gen": String(p.gen) } });
+  }
 }
 
 function nuevoLocke(sinRom) {
@@ -80,21 +96,15 @@ function nuevoLocke(sinRom) {
   return formulario([
     h("h2", {}, "Crear un locke"),
     campo("Nombre", { name: "nombre", maxLength: 40, value: sinRom[0]?.nombre || "" }),
-    h("div.fila", {}, campo("HeartGold original", { type: "file", name: "a", accept: ".nds" }), campo("HeartGold randomizada", { type: "file", name: "b", accept: ".nds" })),
-    h("small", {}, "Las ROM no salen de tu ordenador: solo se suben las diferencias entre las dos. Cada jugador las aplica sobre su propia HeartGold."),
+    h("div.fila", {}, campo("HeartGold original", { type: "file", name: "a", accept: ".nds" }), campo("HeartGold randomizadas", { type: "file", name: "b", accept: ".nds", multiple: true })),
+    h("small", {}, "Elige una randomizada por jugador y cada uno recibirá la suya al azar. Si eliges solo una, todos jugarán la misma."),
+    h("small", {}, "Las ROM no salen de tu ordenador: solo se suben las diferencias con la original. Cada jugador las aplica sobre su propia HeartGold."),
     h("label.casilla", {}, h("input", { type: "checkbox", name: "bolas", checked: true }), "Los encuentros cuentan solo desde que el jugador tiene Poké Balls")],
     "Crear locke", async (f, estado) => {
-      estado("Comparando las ROM…");
-      const p = await new Promise((si, no) => {
-        const w = new Worker("/parche.js", { type: "module" });
-        w.onmessage = e => { w.terminate(); e.data.ok ? si(e.data.ok) : no(Error(e.data.error)); };
-        w.onerror = () => { w.terminate(); no(Error("No se han podido comparar las ROM.")); };
-        w.postMessage([f.get("a"), f.get("b")]);
-      });
-      estado("Subiendo…");
+      const b = f.getAll("b");
       id ??= sinRom.find(x => x.nombre === f.get("nombre").trim() && !!x.desde_bolas === f.has("bolas"))?.id
         ?? (await api("/lockes", { nombre: f.get("nombre"), desde_bolas: f.has("bolas") })).id;
-      await api(`/lockes/${id}/parche`, undefined, { method: "PUT", body: p.parche, headers: { "X-Sincrolocke": "1", "X-Base": p.base, "X-Final": p.final, "X-Tam": String(p.tam) } });
+      await subirRoms(id, f.get("a"), b, estado, b.length === 1);
       location.hash = "locke=" + id;
     });
 }
@@ -102,18 +112,47 @@ function nuevoLocke(sinRom) {
 // --- quién está en el locke ---
 async function verMiembros() {
   const id = datos.locke.id, err = h("p.error", { role: "alert" });
-  const todos = await api(`/lockes/${id}/miembros`);
+  const { cuentas, libres, comun } = await api(`/lockes/${id}/miembros`);
+  const sin = cuentas.filter(u => u.dentro && !u.rom).length;
   ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, "Jugadores del locke"),
     h("p.suave", {}, "Marca quién juega. Solo ellos podrán ver el locke y enviar su partida."),
-    h("div.miembros", {}, todos.map(u => h("label.casilla", {}, h("input", { type: "checkbox", checked: !!u.dentro, onchange: async ev => {
+    h("div.miembros", {}, cuentas.map(u => h("label.casilla", {}, h("input", { type: "checkbox", checked: !!u.dentro, onchange: async ev => {
       const c = ev.target; err.textContent = ""; c.disabled = true;
-      try { await api(`/lockes/${id}/miembros`, { usuario: u.id, dentro: c.checked }); refrescar(); }
-      catch (e) { c.checked = !c.checked; err.textContent = e.message; }
-      c.disabled = false;
-    } }), u.nombre))),
-    todos.length < 2 && h("p.suave", {}, `Aún no hay más cuentas. Pasa ${location.origin} a tus amigos para que creen la suya.`),
-    err, h("button", { onclick: () => ficha.close() }, "Listo")));
+      try { await api(`/lockes/${id}/miembros`, { usuario: u.id, dentro: c.checked }); refrescar(); await verMiembros(); }
+      catch (e) { c.checked = !c.checked; c.disabled = false; err.textContent = e.message; }
+    } }), u.nombre, !comun && !!u.dentro && !u.rom && h("span.aviso", {}, "sin ROM")))),
+    cuentas.length < 2 && h("p.suave", {}, `Aún no hay más cuentas. Pasa ${location.origin} a tus amigos para que creen la suya.`),
+    h("p.suave", {}, comun ? "Todos juegan la misma ROM." : sin ? `Faltan ROM para ${sin === 1 ? "1 jugador" : `${sin} jugadores`}. Añádelas aquí abajo.` : libres === 1 ? "Queda 1 ROM libre." : `Quedan ${libres} ROM libres.`),
+    err, h("button", { onclick: () => ficha.close() }, "Listo"),
+    !comun && h("details", {}, h("summary", {}, "Añadir más ROM"), formulario([
+      campo("HeartGold original", { type: "file", name: "a", accept: ".nds" }), campo("HeartGold randomizadas", { type: "file", name: "b", accept: ".nds", multiple: true })],
+      "Añadir", async (f, estado) => { await subirRoms(id, f.get("a"), f.getAll("b"), estado, false); refrescar(); await verMiembros(); }))));
+  if (!ficha.open) ficha.showModal();
+}
+
+// --- equipo para Showdown ---
+let S = null;
+async function verShowdown(j) {
+  const { exportar } = await import("/showdown.js");
+  S ??= await (await fetch("/showdown.json")).json();
+  const muertos = new Set(datos.muertes.filter(m => m.usuario === j.id).map(m => m.uid));
+  const { texto, avisos } = exportar(j.estado.equipo, muertos, T, S, j.gen);
+  const formato = g => h("b", {}, `[Gen ${g}] Custom Game`);
+  const copiar = h("button.principal", { onclick: async () => {
+    try { await navigator.clipboard.writeText(area.value); copiar.textContent = "Copiado"; } catch { area.select(); }
+  } }, "Copiar");
+  const area = h("textarea", { readOnly: true, rows: 12, value: texto, "aria-label": "Equipo para Showdown", spellcheck: false });
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`),
+    texto ? [area, copiar, h("ol.pasos", {},
+      h("li", {}, "En ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), ", abre Teambuilder, crea un equipo, pulsa Import/Export y pega el texto."),
+      j.gen ? h("li", {}, "Retaos en el formato ", formato(j.gen), ". Es el que usa las mismas estadísticas y movimientos que vuestra ROM.")
+        : j.gen === 0 ? h("li.error", {}, "Vuestra ROM tiene las estadísticas base aleatorias y Showdown no puede copiarlas. Lo demás sí es exacto.")
+        : h("li", {}, "Retaos en ", formato(4), ". Si al randomizar actualizasteis estadísticas y movimientos, en ", formato(9), "."))]
+      : h("p", {}, "Ahora mismo no tiene ningún Pokémon vivo en el equipo."),
+    avisos.length > 0 && h("ul.pasos", {}, avisos.map(x => h("li.suave", {}, x))),
+    h("button", { onclick: () => ficha.close() }, "Cerrar")));
   ficha.showModal();
+  area.setSelectionRange(0, 0); area.scrollTop = 0;
 }
 
 // --- un locke ---
@@ -160,7 +199,9 @@ function tarjetaJugador(j) {
     e ? h("p.suave.num", {}, [j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto),
       reloj(e.tiempo), bits(e.medallas) === 1 ? "1 medalla" : `${bits(e.medallas)} medallas`, n === 1 ? "1 muerte" : `${n} muertes`].join(" · ")) : h("p.suave", {}, "Aún no ha empezado"),
     h("div.equipo", {}, [...Array(6)].map((_, i) => e?.equipo[i] ? tarjetaMon(j.id, e.equipo[i]) : h("div.mon.vacio", {}))),
-    h("button", { onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); } }, "Ver cajas"));
+    !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada"),
+    h("div.fila.botones", {}, h("button", { onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); } }, "Ver cajas"),
+      e?.equipo.length > 0 && h("button", { onclick: () => verShowdown(j).catch(x => alert(x.message)) }, "Exportar a Showdown")));
 }
 
 function rutas() {
@@ -218,7 +259,7 @@ const PESTANAS = { rutas: ["Rutas", rutas], cementerio: ["Cementerio", cementeri
 function pintarLocke() {
   mostrar(
     h("div.fila.entre", {}, h("h1", {}, datos.locke.nombre), h("div.fila", {}, yo.admin && h("button.principal", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores"), h("a", { href: "#" }, "Todos los lockes"))),
-    !datos.locke.final_sha && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
+    !datos.locke.comun && !datos.locke.roms && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
     datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores."),
     h("div.pestanas", { role: "tablist" }, Object.entries(PESTANAS).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t))),
     PESTANAS[pestana][1]());

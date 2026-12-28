@@ -39,6 +39,10 @@ main > * { min-width: 0; }
 .estrecho { width: min(26rem, 100%); margin: 6vh auto 0; }
 .estrecho { display: grid; gap: 1rem; }
 .panel.otra { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.botones button { flex: 1; }
+textarea { width: 100%; font: .85rem/1.4 ui-monospace, Consolas, monospace; color: inherit; background: var(--papel); border: 1px solid var(--linea); border-radius: 8px; padding: .7rem; resize: vertical; }
+summary { cursor: pointer; }
+details .panel { margin-top: .8rem; }
 .miembros { display: grid; gap: .6rem; max-height: 50vh; overflow-y: auto; padding: .2rem; }
 .panel { background: var(--hoja); border: 1px solid var(--linea); border-radius: 12px; padding: 1.2rem; display: grid; gap: 1rem; align-content: start; }
 .fila { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
@@ -94,7 +98,7 @@ tbody th { position: sticky; left: 0; background: var(--hoja); font-weight: 600;
 .sucesos { list-style: none; margin: 0; padding: 0; }
 .sucesos li { display: grid; grid-template-columns: 7.5rem 1fr; gap: .8rem; padding: .5rem 0; border-bottom: 1px solid var(--linea); }
 .sucesos li:last-child { border: 0; }
-.sucesos .aviso { color: var(--mal); }
+.aviso { color: var(--mal); }
 .vacia { padding: 2rem 1rem; text-align: center; color: var(--suave); }
 
 dialog { border: 1px solid var(--linea); border-radius: 14px; background: var(--hoja); color: inherit; padding: 1.4rem; width: min(30rem, calc(100vw - 2rem)); }

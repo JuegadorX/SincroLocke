@@ -24,6 +24,7 @@ MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapa
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
+MAX_ROMS = 64                                 # por locke
 MAX_CUENTAS = 200                             # el registro es abierto: que nadie llene la base de datos
 MAGIA = b"SLKP1\n"
 
@@ -198,15 +199,24 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])))
 
     # --- lockes ---
-    PUBLICO = "id,nombre,desde_bolas,creado,parche_sha,base_sha,final_sha,final_tam"
+    # En un locke con ROM distintas, cada uno recibe los datos de la suya. El lanzador no nota la diferencia.
+    LISTA = ("SELECT l.id,l.nombre,l.desde_bolas,l.creado," + ",".join(f"COALESCE(l.{k},r.{k}) {k}" for k in ("parche_sha", "base_sha", "final_sha", "final_tam")) +
+             ",(SELECT count(*) FROM miembros WHERE locke=l.id) jugadores,(SELECT count(*) FROM roms WHERE locke=l.id) roms "
+             "FROM lockes l LEFT JOIN roms r ON r.locke=l.id AND r.usuario=? WHERE ? OR l.id IN (SELECT locke FROM miembros WHERE usuario=?) ORDER BY l.id DESC")
+
+    def repartir(c, locke):
+        """Da una ROM libre, al azar, a cada jugador que aún no tenga."""
+        libres = c.execute("SELECT id FROM roms WHERE locke=? AND usuario IS NULL ORDER BY random()", (locke,)).fetchall()
+        faltan = c.execute("SELECT usuario FROM miembros WHERE locke=? AND usuario NOT IN (SELECT usuario FROM roms WHERE locke=? AND usuario IS NOT NULL) ORDER BY rowid", (locke, locke)).fetchall()
+        for r, u in zip(libres, faltan):
+            c.execute("UPDATE roms SET usuario=? WHERE id=?", (u["usuario"], r["id"]))
 
     async def lockes(req):
         if req.method == "GET":
             u = cualquiera(req)
             # El administrador ve todos en la web; en el lanzador, como cualquiera, solo donde juega
             todos = u["admin"] and "authorization" not in req.headers
-            return JSONResponse(db.todo(f"SELECT {PUBLICO},(SELECT count(*) FROM miembros WHERE locke=lockes.id) jugadores FROM lockes "
-                                        "WHERE ? OR id IN (SELECT locke FROM miembros WHERE usuario=?) ORDER BY id DESC", bool(todos), u["id"]))
+            return JSONResponse(db.todo(LISTA, u["id"], bool(todos), u["id"]))
         u = quien(req, admin=True)
         d = v.dic(await cuerpo(req, 4096), dict(nombre=lambda x: v.texto(x.strip() if type(x) is str else x, 40, 1), desde_bolas=v.booleano))
         with db.tx() as c:
@@ -214,21 +224,11 @@ def crear_app(carpeta, hosts=()):
             c.execute("INSERT INTO miembros VALUES(?,?)", (n, u["id"]))
         return JSONResponse(dict(id=n))
 
-    async def parche(req):
-        if req.method == "GET":
-            u = cualquiera(req)
-            l = el_locke(req, u)
-            if not l["parche"]:
-                raise HTTPException(404, "Este locke aún no tiene ROM")
-            if not lim_parche.permite(u["id"]):
-                raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
-            return FileResponse(os.path.join(carpeta, "parches", l["parche"]), media_type="application/octet-stream")
-        l = el_locke(req, quien(req, admin=True))
-        if db.uno("SELECT 1 FROM jugadores WHERE locke=?", l["id"]):
-            raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
+    async def recibir(req, guardar):
+        """Guarda un parche subido. `guardar(c, d)` lo apunta dentro de una transacción y devuelve los ficheros que sobran."""
         base, final = v.sha(req.headers.get("x-base")), v.sha(req.headers.get("x-final"))
-        tam = req.headers.get("x-tam", "")
-        tam = v.ent(int(tam) if tam.isascii() and tam.isdigit() and len(tam) < 12 else None, 1, 512 * 2**20)
+        num = lambda k, lo, hi: v.ent(int(x) if (x := req.headers.get(k, "")).isascii() and x.isdigit() and len(x) < 12 else None, lo, hi)
+        tam, gen = num("x-tam", 1, 512 * 2**20), num("x-gen", 0, 9) if "x-gen" in req.headers else None
         nombre = secrets.token_hex(16)
         ruta, h, n, inicio = os.path.join(carpeta, "parches", nombre), hashlib.sha256(), 0, b""
         try:
@@ -244,32 +244,75 @@ def crear_app(carpeta, hosts=()):
             if inicio != MAGIA:
                 raise HTTPException(400, "Eso no es un parche de Sincrolocke")
             with db.tx() as c:
-                if c.execute("SELECT 1 FROM jugadores WHERE locke=?", (l["id"],)).fetchone():
-                    raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
-                c.execute("UPDATE lockes SET parche=?,parche_sha=?,base_sha=?,final_sha=?,final_tam=? WHERE id=?",
-                          (nombre, h.hexdigest(), base, final, tam, l["id"]))
+                sobran = guardar(c, dict(parche=nombre, parche_sha=h.hexdigest(), base_sha=base, final_sha=final, final_tam=tam, gen=gen))
         except BaseException:
             with contextlib.suppress(OSError):
                 os.remove(ruta)
             raise
-        if l["parche"]:
+        for x in sobran:
             with contextlib.suppress(OSError):
-                os.remove(os.path.join(carpeta, "parches", l["parche"]))
+                os.remove(os.path.join(carpeta, "parches", x))
+
+    async def parche(req):
+        if req.method == "GET":
+            u = cualquiera(req)
+            l = el_locke(req, u)
+            if not l["parche"]:
+                l = db.uno("SELECT parche FROM roms WHERE locke=? AND usuario=?", l["id"], u["id"])
+            if not l:
+                raise HTTPException(404, "Todavía no hay ROM para ti en este locke")
+            if not lim_parche.permite(u["id"]):
+                raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
+            return FileResponse(os.path.join(carpeta, "parches", l["parche"]), media_type="application/octet-stream")
+        l = el_locke(req, quien(req, admin=True))
+
+        def guardar(c, d):
+            if c.execute("SELECT 1 FROM jugadores WHERE locke=?", (l["id"],)).fetchone():
+                raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
+            if c.execute("SELECT 1 FROM roms WHERE locke=?", (l["id"],)).fetchone():
+                raise HTTPException(409, "En este locke cada jugador tiene su propia ROM")
+            viejo = c.execute("SELECT parche FROM lockes WHERE id=?", (l["id"],)).fetchone()["parche"]
+            c.execute("UPDATE lockes SET parche=:parche,parche_sha=:parche_sha,base_sha=:base_sha,final_sha=:final_sha,final_tam=:final_tam,gen=:gen WHERE id=:id", dict(d, id=l["id"]))
+            return [viejo] if viejo else []
+        await recibir(req, guardar)
+        return JSONResponse({})
+
+    async def roms(req):
+        """Añade una ROM a un locke en el que cada jugador lleva la suya, y la reparte si a alguien le falta."""
+        l = el_locke(req, quien(req, admin=True))
+
+        def guardar(c, d):
+            if c.execute("SELECT 1 FROM lockes WHERE id=? AND parche IS NOT NULL", (l["id"],)).fetchone():
+                raise HTTPException(409, "En este locke todos juegan la misma ROM")
+            ya = c.execute("SELECT base_sha,final_sha FROM roms WHERE locke=?", (l["id"],)).fetchall()
+            if any(f["final_sha"] == d["final_sha"] for f in ya):
+                return [d["parche"]]           # repetida: se queda la que había
+            if ya and ya[0]["base_sha"] != d["base_sha"]:
+                raise HTTPException(409, "Todas las ROM de un locke tienen que salir de la misma HeartGold original")
+            if len(ya) >= MAX_ROMS:
+                raise HTTPException(409, f"No caben más de {MAX_ROMS} ROM en un locke")
+            c.execute("INSERT INTO roms(locke,parche,parche_sha,base_sha,final_sha,final_tam,gen) VALUES(:id,:parche,:parche_sha,:base_sha,:final_sha,:final_tam,:gen)", dict(d, id=l["id"]))
+            repartir(c, l["id"])
+            return []
+        await recibir(req, guardar)
+        avisar(l["id"], [])
         return JSONResponse({})
 
     async def ver(req):
         l = el_locke(req, quien(req))
         ahora = int(time.time())
-        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
-                      "WHERE j.locke IS NOT NULL OR u.id IN (SELECT usuario FROM miembros WHERE locke=?) ORDER BY u.nombre", l["id"], l["id"])
+        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto,r.id rom,r.gen FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
+                      "LEFT JOIN roms r ON r.usuario=u.id AND r.locke=? "
+                      "WHERE j.locke IS NOT NULL OR u.id IN (SELECT usuario FROM miembros WHERE locke=?) ORDER BY u.nombre", l["id"], l["id"], l["id"])
         for j in jug:
             j["estado"] = json.loads(j["estado"]) if j["estado"] else None
+            j["rom"], j["gen"] = bool(l["parche"] or j["rom"]), l["gen"] if l["parche"] else j["gen"]
             j["conectado"] = bool(j["visto"] and ahora - j["visto"] < 45)
         his = db.todo("SELECT id,usuario,momento,tipo,datos FROM historial WHERE locke=? ORDER BY id DESC LIMIT 150", l["id"])
         for x in his:
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
-            locke={k: l[k] for k in ("id", "nombre", "desde_bolas", "final_sha", "creado")}, jugadores=jug, historial=his,
+            locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
             encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
 
@@ -282,12 +325,18 @@ def crear_app(carpeta, hosts=()):
         """El administrador decide, entre todas las cuentas, quién está en el locke. Sacar a alguien no borra lo que ya hizo."""
         l = el_locke(req, quien(req, admin=True))
         if req.method == "GET":
-            return JSONResponse(db.todo("SELECT id,nombre,EXISTS(SELECT 1 FROM miembros WHERE locke=? AND usuario=usuarios.id) dentro FROM usuarios ORDER BY nombre", l["id"]))
+            return JSONResponse(dict(
+                comun=bool(l["parche"]), libres=db.uno("SELECT count(*) n FROM roms WHERE locke=? AND usuario IS NULL", l["id"])["n"],
+                cuentas=db.todo("SELECT id,nombre,EXISTS(SELECT 1 FROM miembros WHERE locke=? AND usuario=usuarios.id) dentro,"
+                                "EXISTS(SELECT 1 FROM roms WHERE locke=? AND usuario=usuarios.id) rom FROM usuarios ORDER BY nombre", l["id"], l["id"])))
         d = v.dic(await cuerpo(req, 4096), dict(usuario=v.rango(1, 2**53), dentro=v.booleano))
         with db.tx() as c:
             if not c.execute("SELECT 1 FROM usuarios WHERE id=?", (d["usuario"],)).fetchone():
                 raise HTTPException(404, "Esa cuenta no existe")
             c.execute("INSERT OR IGNORE INTO miembros VALUES(?,?)" if d["dentro"] else "DELETE FROM miembros WHERE locke=? AND usuario=?", (l["id"], d["usuario"]))
+            if not d["dentro"]:                # si no llegó a jugar, su ROM queda libre para otro
+                c.execute("UPDATE roms SET usuario=NULL WHERE locke=? AND usuario=? AND usuario NOT IN (SELECT usuario FROM jugadores WHERE locke=?)", (l["id"], d["usuario"], l["id"]))
+            repartir(c, l["id"])
         avisar(l["id"], [])
         return JSONResponse({})
 
@@ -389,7 +438,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
         Route("/api/lanzador", lanzador),
-        Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]),
+        Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Mount("/", StaticFiles(directory=WEB)),
