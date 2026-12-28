@@ -137,7 +137,7 @@ async function verShowdown(j) {
   S ??= await (await fetch("/showdown.json")).json();
   const muertos = new Set(datos.muertes.filter(m => m.usuario === j.id).map(m => m.uid));
   const { texto, avisos } = exportar(j.estado.equipo, muertos, T, S, j.gen);
-  const formato = g => h("b", {}, `[Gen ${g}] Custom Game`);
+  const formato = g => g === 9 ? [h("b", {}, "Custom Game"), " (el de S/V Singles)"] : h("b", {}, `[Gen ${g}] Custom Game`);
   const copiar = h("button.principal", { onclick: async () => {
     try { await navigator.clipboard.writeText(area.value); copiar.textContent = "Copiado"; } catch { area.select(); }
   } }, "Copiar");
@@ -145,9 +145,11 @@ async function verShowdown(j) {
   ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`),
     texto ? [area, copiar, h("ol.pasos", {},
       h("li", {}, "En ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), ", abre Teambuilder, crea un equipo, pulsa Import/Export y pega el texto."),
-      j.gen ? h("li", {}, "Retaos en el formato ", formato(j.gen), ". Es el que usa las mismas estadísticas y movimientos que vuestra ROM.")
-        : j.gen === 0 ? h("li.error", {}, "Vuestra ROM tiene las estadísticas base aleatorias y Showdown no puede copiarlas. Lo demás sí es exacto.")
-        : h("li", {}, "Retaos en ", formato(4), ". Si al randomizar actualizasteis estadísticas y movimientos, en ", formato(9), "."))]
+      h("li", {}, "Poneos los dos un nombre en «Choose name». Uno pulsa «Find a user», escribe el nombre del otro y pulsa «Challenge»."),
+      h("li", {}, "En «Format», busca «custom game». Solo aparece al retar a alguien: en la portada y en el Teambuilder no está."),
+      j.gen ? h("li", {}, "Elige ", formato(j.gen), ". Es el que usa las mismas estadísticas y movimientos que vuestra ROM.")
+        : j.gen === 0 ? h("li.error", {}, "Vuestra ROM tiene las estadísticas base aleatorias y Showdown no puede copiarlas. Lo demás sí es exacto. Elige ", formato(9), ".")
+        : h("li", {}, "Si al randomizar actualizasteis estadísticas y movimientos, elige ", formato(9), ". Si no, ", formato(4), "."))]
       : h("p", {}, "Ahora mismo no tiene ningún Pokémon vivo en el equipo."),
     avisos.length > 0 && h("ul.pasos", {}, avisos.map(x => h("li.suave", {}, x))),
     h("button", { onclick: () => ficha.close() }, "Cerrar")));

@@ -38,7 +38,7 @@ java -Xmx4096M -jar PokeRandoZX.jar cli -s ajustes.rnqs -i original.nds -o jugad
 
 ### Torneos en Showdown
 
-**Exportar a Showdown** copia especie, mote, nivel, habilidad, objeto, naturaleza, IV, EV, felicidad y movimientos. Los muertos y los huevos no van. La web compara la ROM con cada generación y dice en qué formato *Custom Game* jugar para que coincidan las estadísticas y los movimientos. Si el randomizador ha puesto estadísticas base aleatorias, avisa: Showdown no puede copiarlas.
+**Exportar a Showdown** copia especie, mote, nivel, habilidad, objeto, naturaleza, IV, EV, felicidad y movimientos. Los muertos y los huevos no van. La web compara la ROM con cada generación y dice en qué formato *Custom Game* jugar para que coincidan las estadísticas y los movimientos. Ese formato solo aparece en Showdown al retar a alguien (**Find a user** → **Challenge**), no en la portada. Si el randomizador ha puesto estadísticas base aleatorias, avisa: Showdown no puede copiarlas.
 
 Si algo se registra mal, puedes anular un encuentro o una muerte. La anulación queda en el historial con tu nombre y el motivo.
 
