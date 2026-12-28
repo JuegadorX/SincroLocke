@@ -39,6 +39,15 @@ sudo sincrolocke-gestion crear-admin TU_NOMBRE
 sudo tailscale funnel --bg 8765
 ```
 
+Si el 8765 ya está ocupado, añade otro puerto al final de `instalar.sh` y úsalo también en Funnel. Funnel solo publica en los puertos 443, 8443 y 10000. Para convivir con otra web en la misma máquina:
+
+```sh
+sudo ./despliegue/instalar.sh nombre.tu-red.ts.net 8767
+sudo tailscale funnel --bg --https=10000 8767
+```
+
+La dirección sería entonces `https://nombre.tu-red.ts.net:10000`. Las webs que comparten nombre reciben también las cookies de las demás, así que publica ahí solo servicios tuyos.
+
 Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
 
 ## Qué detecta y qué no

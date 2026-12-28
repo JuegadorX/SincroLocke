@@ -19,7 +19,7 @@ log = logging.getLogger("sincrolocke")
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
 MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapas"]
-COOKIE = "__Host-sesion"
+COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
 MAGIA = b"SLKP1\n"

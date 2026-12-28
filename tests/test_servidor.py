@@ -68,8 +68,8 @@ def test_solo_el_admin_administra(m):
 
 def test_token_del_lanzador_no_abre_la_web_ni_al_reves(m):
     t = m.lanz.headers["Authorization"][7:]
-    assert m.nuevo(cookies={"__Host-sesion": t}).get("/api/yo").status_code == 401
-    c = m.ana.cookies["__Host-sesion"]
+    assert m.nuevo(cookies={"__Host-sincrolocke": t}).get("/api/yo").status_code == 401
+    c = m.ana.cookies["__Host-sincrolocke"]
     assert m.nuevo().post(f"/api/cliente/lockes/{m.id}/datos", json=envio(), headers={"Authorization": "Bearer " + c}).status_code == 401
 
 
@@ -97,13 +97,13 @@ def test_cookie_segura_y_secretos_no_guardados(m):
     c = r.headers["set-cookie"].lower()
     assert all(x in c for x in ("__host-", "httponly", "secure", "samesite=strict"))
     crudo = b"".join(p.read_bytes() for p in m.dir.glob("sincrolocke.db*"))
-    assert CLAVE.encode() not in crudo and r.cookies["__Host-sesion"].encode() not in crudo and m.inv.encode() not in crudo
+    assert CLAVE.encode() not in crudo and r.cookies["__Host-sincrolocke"].encode() not in crudo and m.inv.encode() not in crudo
 
 
 def test_salir_mata_la_sesion(m):
-    c = m.ana.cookies["__Host-sesion"]
+    c = m.ana.cookies["__Host-sincrolocke"]
     m.ana.post("/api/salir", json={})
-    assert m.nuevo(cookies={"__Host-sesion": c}).get("/api/yo").status_code == 401
+    assert m.nuevo(cookies={"__Host-sincrolocke": c}).get("/api/yo").status_code == 401
 
 
 def test_csrf_host_y_cabeceras(m):

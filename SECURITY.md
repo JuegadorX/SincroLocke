@@ -26,6 +26,7 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 - Un jugador puede manipular su propio lanzador y falsear sus datos.
 - Quien conozca un nombre de usuario puede agotar sus intentos y bloquearle el inicio de sesión durante un rato. Las sesiones ya abiertas siguen funcionando.
 - Los dibujos se piden a GitHub, que ve la dirección IP de quien abre la web.
+- El navegador envía la cookie de sesión a cualquier otra web publicada con el mismo nombre en otro puerto.
 - Todas las cuentas del servidor pueden ver todos sus lockes.
 
 ## Dependencias

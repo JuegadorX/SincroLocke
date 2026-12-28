@@ -8,7 +8,7 @@ Group=sincrolocke
 WorkingDirectory=/opt/sincrolocke
 Environment=SINCROLOCKE_DATOS=/var/lib/sincrolocke PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 EnvironmentFile=/etc/sincrolocke.conf
-ExecStart=/opt/sincrolocke/venv/bin/python -m uvicorn --factory servidor.app:app --host 127.0.0.1 --port 8765 --no-server-header --no-access-log --limit-concurrency 200 --timeout-graceful-shutdown 5
+ExecStart=/opt/sincrolocke/venv/bin/python -m uvicorn --factory servidor.app:app --host 127.0.0.1 --port ${SINCROLOCKE_PUERTO} --no-server-header --no-access-log --limit-concurrency 200 --timeout-graceful-shutdown 5
 Restart=always
 RestartSec=3
 UMask=0077
