@@ -47,34 +47,28 @@ const reloj = s => `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).
 const bits = n => { let c = 0; for (; n; n &= n - 1) c++; return c; };
 
 // --- entrada ---
-function pantallaEntrar() {
-  const inv = new URLSearchParams(location.hash.slice(1)).get("invitacion");
-  const claves = { type: "password", name: "clave", minLength: inv ? 10 : 1, maxLength: 200, autocomplete: inv ? "new-password" : "current-password" };
+function pantallaEntrar(nueva = location.hash.startsWith("#invitacion")) {
+  const claves = { type: "password", name: "clave", minLength: nueva ? 10 : 1, maxLength: 200, autocomplete: nueva ? "new-password" : "current-password" };
   mostrar(h("div.estrecho", {}, formulario([
-    h("h1", {}, inv ? "Crea tu cuenta" : "Entra en Sincrolocke"),
-    inv && h("p.suave", {}, "Tu invitación vale para una sola cuenta."),
-    campo("Usuario", { name: "usuario", autocomplete: "username", maxLength: 20 }, inv && "Letras, números y guiones. Es el nombre que verán los demás."),
-    campo("Contraseña", claves, inv && "Al menos 10 caracteres. No reutilices la de otra web.")],
-    inv ? "Crear cuenta" : "Entrar", async f => {
-      const d = { usuario: f.get("usuario").trim(), clave: f.get("clave") };
-      yo = await api(inv ? "/registro" : "/entrar", inv ? { ...d, invitacion: inv } : d);
-      history.replaceState(null, "", "/"); pintar();
-    })));
+    h("h1", {}, nueva ? "Crea tu cuenta" : "Entra en Sincrolocke"),
+    campo("Usuario", { name: "usuario", autocomplete: "username", maxLength: 20 }, nueva && "Letras, números y guiones. Es el nombre que verán los demás."),
+    campo("Contraseña", claves, nueva && "Al menos 10 caracteres. No reutilices la de otra web.")],
+    nueva ? "Crear cuenta" : "Entrar", async f => {
+      yo = await api(nueva ? "/registro" : "/entrar", { usuario: f.get("usuario").trim(), clave: f.get("clave") });
+      if (nueva || location.hash.startsWith("#invitacion")) history.replaceState(null, "", "/");
+      pintar();
+    }),
+    h("div.panel.otra", {}, h("span", {}, nueva ? "¿Ya tienes cuenta?" : "¿Aún no tienes cuenta?"), h("button", { onclick: () => pantallaEntrar(!nueva) }, nueva ? "Entrar" : "Crear cuenta"))));
 }
 
 // --- lista de lockes ---
 async function pantallaLockes() {
   const l = await api("/lockes");
-  const enlace = h("input", { readOnly: true, hidden: true, "aria-label": "Enlace de invitación" });
   mostrar(
-    h("div.fila.entre", {}, h("h1", {}, "Lockes"), yo.admin && h("div.fila", {}, enlace, h("button", { onclick: async () => {
-      const { invitacion } = await api("/invitaciones", {});
-      enlace.value = `${location.origin}/#invitacion=${invitacion}`; enlace.hidden = false; enlace.select();
-      await navigator.clipboard?.writeText(enlace.value).catch(() => {});
-    } }, "Copiar enlace de invitación"))),
+    h("h1", {}, "Lockes"),
     l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
       h("span.suave", {}, !x.final_sha ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
-      : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : "Todavía no hay ningún locke. El administrador tiene que crearlo."),
+      : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
     h("section.panel", {}, h("h2", {}, "Cómo jugar"), h("ol.pasos", {},
       h("li", {}, "Descarga el ", h("a", { href: REPO + "/releases/latest", rel: "noopener", target: "_blank" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
       h("li", {}, "Entra en el lanzador con esta dirección: ", h("b", {}, location.origin), " y tu misma cuenta."),
@@ -104,6 +98,23 @@ function nuevoLocke(sinRom) {
       await api(`/lockes/${id}/parche`, undefined, { method: "PUT", body: p.parche, headers: { "X-Sincrolocke": "1", "X-Base": p.base, "X-Final": p.final, "X-Tam": String(p.tam) } });
       location.hash = "locke=" + id;
     });
+}
+
+// --- quién está en el locke ---
+async function verMiembros() {
+  const id = datos.locke.id, err = h("p.error", { role: "alert" });
+  const todos = await api(`/lockes/${id}/miembros`);
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, "Jugadores del locke"),
+    h("p.suave", {}, "Marca quién juega. Solo ellos podrán ver el locke y enviar su partida."),
+    h("div.miembros", {}, todos.map(u => h("label.casilla", {}, h("input", { type: "checkbox", checked: !!u.dentro, onchange: async ev => {
+      const c = ev.target; err.textContent = ""; c.disabled = true;
+      try { await api(`/lockes/${id}/miembros`, { usuario: u.id, dentro: c.checked }); refrescar(); }
+      catch (e) { c.checked = !c.checked; err.textContent = e.message; }
+      c.disabled = false;
+    } }), u.nombre))),
+    todos.length < 2 && h("p.suave", {}, `Aún no hay más cuentas. Pasa ${location.origin} a tus amigos para que creen la suya.`),
+    err, h("button", { onclick: () => ficha.close() }, "Listo")));
+  ficha.showModal();
 }
 
 // --- un locke ---
@@ -207,9 +218,9 @@ const PESTANAS = { rutas: ["Rutas", rutas], cementerio: ["Cementerio", cementeri
 
 function pintarLocke() {
   mostrar(
-    h("div.fila.entre", {}, h("h1", {}, datos.locke.nombre), h("a", { href: "#" }, "Todos los lockes")),
+    h("div.fila.entre", {}, h("h1", {}, datos.locke.nombre), h("div.fila", {}, yo.admin && h("button.principal", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores"), h("a", { href: "#" }, "Todos los lockes"))),
     !datos.locke.final_sha && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
-    datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Nadie ha empezado todavía. Los jugadores aparecerán aquí al abrir el juego con el lanzador."),
+    datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores."),
     h("div.pestanas", { role: "tablist" }, Object.entries(PESTANAS).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t))),
     PESTANAS[pestana][1]());
 }

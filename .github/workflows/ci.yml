@@ -31,7 +31,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with: {python-version: "3.11"}
       - run: "python -m pip install --require-hashes --only-binary :all: -r requisitos-exe.txt"
-      - run: python -m PyInstaller --onefile --windowed --noupx --name Sincrolocke sincrolocke.pyw
+      - run: python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --add-data cliente/icono.ico:cliente --name Sincrolocke sincrolocke.pyw
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with: {name: exe, path: dist/Sincrolocke.exe}
   publicar:

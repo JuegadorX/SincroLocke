@@ -11,9 +11,10 @@ El repositorio no incluye ningún juego ni emulador. Cada jugador necesita su pr
 
 ## Para jugar
 
-1. Abre el enlace de invitación que te pase el administrador y crea tu cuenta.
+1. Entra en la web del grupo, pulsa **Crear cuenta** y dile tu nombre de usuario al administrador para que te añada al locke.
 2. Descarga `Sincrolocke.exe` de la sección Releases y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
-3. Ábrelo, entra con tu cuenta, elige tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
+3. Ábrelo y entra con la dirección de la web y tu cuenta. Solo hace falta una vez.
+4. Elige el locke, indica dónde están tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
 
 Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windows puede avisar la primera vez. Cada versión publica su SHA-256, y también puedes ejecutar el código directamente con `python sincrolocke.pyw` (Python 3.11, sin instalar nada más).
 
@@ -21,7 +22,7 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 
 1. Randomiza tu HeartGold, por ejemplo con [Universal Pokemon Randomizer ZX](https://github.com/Ajarmar/universal-pokemon-randomizer-zx).
 2. En la web, crea un locke y elige la ROM original y la randomizada. El navegador calcula las diferencias y sube solo eso: la ROM no sale de tu ordenador.
-3. Crea una invitación para cada amigo. Sirve una vez y caduca a los 7 días.
+3. Pasa la dirección de la web a tus amigos para que creen su cuenta. Después, dentro del locke, pulsa **Añadir jugadores** y marca quién juega.
 
 Todos tienen que partir de la misma edición e idioma que tú. El lanzador comprueba con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, la ROM del locke ya no se puede cambiar.
 
@@ -48,7 +49,7 @@ sudo tailscale funnel --bg --https=10000 8767
 
 La dirección sería entonces `https://nombre.tu-red.ts.net:10000`. Las webs que comparten nombre reciben también las cookies de las demás, así que publica ahí solo servicios tuyos.
 
-Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
+Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Para borrar una cuenta que no está en ningún locke: `sudo sincrolocke-gestion borrar SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
 
 ## Qué detecta y qué no
 

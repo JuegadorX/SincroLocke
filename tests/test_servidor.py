@@ -38,10 +38,12 @@ def m(tmp_path):
     M.jefe = M.nuevo()
     assert M.jefe.post("/api/entrar", json=dict(usuario="jefe", clave=CLAVE)).status_code == 200
     M.ana = M.nuevo()
-    inv = M.jefe.post("/api/invitaciones", json={}).json()["invitacion"]
-    M.inv = inv
-    assert M.ana.post("/api/registro", json=dict(invitacion=inv, usuario="ana", clave=CLAVE)).status_code == 200
+    r = M.ana.post("/api/registro", json=dict(usuario="ana", clave=CLAVE))
+    assert r.status_code == 200 and r.json()["admin"] is False
+    M.ana_id = r.json()["id"]
     M.id = M.jefe.post("/api/lockes", json=dict(nombre="Prueba", desde_bolas=True)).json()["id"]
+    M.mete = staticmethod(lambda u, dentro=True: M.jefe.post(f"/api/lockes/{M.id}/miembros", json=dict(usuario=u, dentro=dentro)).status_code)
+    assert M.mete(M.ana_id) == 200
     M.lanz = M.nuevo()
     M.lanz.headers["Authorization"] = "Bearer " + M.lanz.post("/api/cliente/entrar", json=dict(usuario="ana", clave=CLAVE)).json()["token"]
     M.manda = staticmethod(lambda d: M.lanz.post(f"/api/cliente/lockes/{M.id}/datos", json=d))
@@ -60,7 +62,8 @@ def test_sin_cuenta_no_se_ve_nada(m):
 
 
 def test_solo_el_admin_administra(m):
-    assert m.ana.post("/api/invitaciones", json={}).status_code == 403
+    assert m.ana.get(f"/api/lockes/{m.id}/miembros").status_code == 403
+    assert m.ana.post(f"/api/lockes/{m.id}/miembros", json=dict(usuario=m.ana_id, dentro=True)).status_code == 403
     assert m.ana.post("/api/lockes", json=dict(nombre="x", desde_bolas=True)).status_code == 403
     assert m.ana.put(f"/api/lockes/{m.id}/parche", content=b"SLKP1\nx").status_code == 403
     assert m.ana.post(f"/api/lockes/{m.id}/anular", json=dict(tipo="muerte", id=1, motivo="porque sí")).status_code == 403
@@ -73,22 +76,80 @@ def test_token_del_lanzador_no_abre_la_web_ni_al_reves(m):
     assert m.nuevo().post(f"/api/cliente/lockes/{m.id}/datos", json=envio(), headers={"Authorization": "Bearer " + c}).status_code == 401
 
 
-def test_invitacion_de_un_solo_uso(m):
-    d = dict(invitacion=m.inv, usuario="otro", clave=CLAVE)
-    assert m.nuevo().post("/api/registro", json=d).status_code == 403
-    assert m.nuevo().post("/api/registro", json=dict(d, invitacion="nada")).status_code == 403
-
-
 def test_registro_valida(m):
-    inv = m.jefe.post("/api/invitaciones", json={}).json()["invitacion"]
-    p = lambda **k: m.nuevo().post("/api/registro", json=dict(dict(invitacion=inv, usuario="luis", clave=CLAVE), **k)).status_code
-    assert [p(clave="corta"), p(usuario="<b>"), p(usuario="ANA"), p(admin=True), p()] == [400, 400, 409, 400, 200]
+    p = lambda **k: m.nuevo().post("/api/registro", json=dict(dict(usuario="luis", clave=CLAVE), **k)).status_code
+    assert [p(clave="corta"), p(usuario="<b>"), p(usuario="ANA"), p(admin=True), p(admin=1), p()] == [400, 400, 409, 400, 400, 200]
+    assert [f["nombre"] for f in m.db.todo("SELECT nombre FROM usuarios WHERE admin=1")] == ["jefe"]
+
+
+def test_registro_con_limites(m, monkeypatch):
+    p = lambda i: m.nuevo().post("/api/registro", json=dict(usuario=f"bot{i}", clave=CLAVE)).status_code
+    monkeypatch.setattr("servidor.app.MAX_CUENTAS", 4)
+    assert [p(1), p(2), p(3)] == [200, 200, 403]
+    assert 429 in [p(9) for _ in range(8)]
+
+
+def test_sin_estar_en_el_locke_no_se_ve(m):
+    eva = m.nuevo()
+    n = eva.post("/api/registro", json=dict(usuario="eva", clave=CLAVE)).json()["id"]
+    lanz = m.nuevo()
+    lanz.headers["Authorization"] = "Bearer " + lanz.post("/api/cliente/entrar", json=dict(usuario="eva", clave=CLAVE)).json()["token"]
+    rutas = [f"/api/lockes/{m.id}{x}" for x in ("", "/parche", "/directo", f"/cajas/{m.ana_id}")]
+    envia = lambda: lanz.post(f"/api/cliente/lockes/{m.id}/datos", json=envio()).status_code
+    assert eva.get("/api/lockes").json() == lanz.get("/api/lockes").json() == []
+    assert [eva.get(r).status_code for r in rutas] == [404] * 4 and envia() == 404
+    assert m.mete(n) == 200 and m.mete(n) == 200
+    assert [x["id"] for x in eva.get("/api/lockes").json()] == [x["id"] for x in lanz.get("/api/lockes").json()] == [m.id]
+    assert [j["nombre"] for j in eva.get(f"/api/lockes/{m.id}").json()["jugadores"]] == ["ana", "eva", "jefe"]
+    assert envia() == 200
+    assert m.mete(n, False) == 200                                  # fuera otra vez: no ve nada, pero lo suyo queda
+    assert eva.get(f"/api/lockes/{m.id}").status_code == 404 and envia() == 404
+    assert "eva" in [j["nombre"] for j in m.ver()["jugadores"]]
+
+
+def test_miembros(m):
+    f = lambda: {u["nombre"]: u["dentro"] for u in m.jefe.get(f"/api/lockes/{m.id}/miembros").json()}
+    assert f() == {"ana": 1, "jefe": 1} and set(m.jefe.get(f"/api/lockes/{m.id}/miembros").json()[0]) == {"id", "nombre", "dentro"}
+    yo = m.jefe.get("/api/yo").json()["id"]
+    assert [m.mete(999), m.mete("1"), m.mete(yo, 1), m.mete(yo, False)] == [404, 400, 400, 200] and f() == {"ana": 1, "jefe": 0}
+    assert m.jefe.get(f"/api/lockes/{m.id}").status_code == 200     # el administrador ve aunque no juegue
+    lanz = m.nuevo()
+    lanz.headers["Authorization"] = "Bearer " + lanz.post("/api/cliente/entrar", json=dict(usuario="jefe", clave=CLAVE)).json()["token"]
+    assert lanz.get("/api/lockes").json() == [] and lanz.post(f"/api/cliente/lockes/{m.id}/datos", json=envio()).status_code == 403
+
+
+def test_actualizar_una_base_antigua(m):
+    from servidor.db import Base
+    m.manda(envio())
+    with m.db.tx() as c:
+        c.execute("DROP TABLE miembros")
+        c.execute("CREATE TABLE invitaciones(huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id))")
+        c.execute("INSERT INTO invitaciones VALUES('x',1,?)", (m.ana_id,))
+        c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES('mirona','x',0)")
+    q = "SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario ORDER BY 1"
+    b = Base(str(m.dir))
+    assert [f["nombre"] for f in b.todo(q)] == ["ana", "jefe"] and len(b.todo("SELECT * FROM historial")) == 1
+    with b.tx() as c:
+        c.execute("DELETE FROM miembros")
+    assert Base(str(m.dir)).todo(q) == []                           # solo la primera vez
+
+
+def test_borrar_cuentas_que_sobran(m, monkeypatch):
+    from servidor import gestion
+    m.nuevo().post("/api/registro", json=dict(usuario="bot", clave=CLAVE))
+    monkeypatch.setenv("SINCROLOCKE_DATOS", str(m.dir))
+    for n in ("bot", "ana", "jefe", "nadie"):
+        monkeypatch.setattr("sys.argv", ["gestion", "borrar", n])
+        with pytest.raises(SystemExit) as e:
+            gestion.main()
+        assert (e.value.code is None) == (n == "bot")
+    assert [f["nombre"] for f in m.db.todo("SELECT nombre FROM usuarios ORDER BY nombre")] == ["ana", "jefe"]
 
 
 def test_texto_imposible_de_codificar(m):
     malo = {"content-type": "application/json"}
     for ruta, d in (("/api/entrar", '{"usuario":"\\ud800","clave":"x"}'), ("/api/entrar", '{"usuario":"ana","clave":"\\ud800"}'),
-                    ("/api/registro", '{"invitacion":"\\ud800","usuario":"eva","clave":"una-clave-de-prueba"}')):
+                    ("/api/registro", '{"usuario":"eva","clave":"una-clave-\\ud800"}')):
         assert m.nuevo().post(ruta, content=d, headers=malo).status_code == 400
 
 
@@ -97,7 +158,7 @@ def test_cookie_segura_y_secretos_no_guardados(m):
     c = r.headers["set-cookie"].lower()
     assert all(x in c for x in ("__host-", "httponly", "secure", "samesite=strict"))
     crudo = b"".join(p.read_bytes() for p in m.dir.glob("sincrolocke.db*"))
-    assert CLAVE.encode() not in crudo and r.cookies["__Host-sincrolocke"].encode() not in crudo and m.inv.encode() not in crudo
+    assert CLAVE.encode() not in crudo and r.cookies["__Host-sincrolocke"].encode() not in crudo
 
 
 def test_salir_mata_la_sesion(m):
@@ -227,7 +288,7 @@ def test_datos_falsos_rechazados(m):
     assert set(malos) == {400}
     r = m.lanz.post(f"/api/cliente/lockes/{m.id}/datos", content=b"[" * 100000, headers={"Content-Type": "application/json"})
     assert r.status_code == 400
-    assert m.ver()["jugadores"] == []
+    assert [j["estado"] for j in m.ver()["jugadores"]] == [None, None]
 
 
 def test_cajas_y_tamano(m):

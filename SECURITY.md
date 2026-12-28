@@ -5,8 +5,8 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 ## Servidor
 
 - Escucha solo en `127.0.0.1`. El HTTPS lo pone Tailscale Funnel, sin abrir puertos en el router.
-- No hay registro abierto: hace falta una invitación de un solo uso que caduca.
-- Las contraseñas se guardan con scrypt. De las sesiones, los tokens y las invitaciones solo se guarda la huella SHA-256.
+- Cualquiera puede crear una cuenta, pero nunca de administrador, y no ve ningún locke hasta que el administrador la añade. Hay un límite de cuentas nuevas por conexión y un máximo de 200 en total.
+- Las contraseñas se guardan con scrypt. De las sesiones y los tokens solo se guarda la huella SHA-256.
 - La cookie es `__Host-`, `HttpOnly`, `Secure` y `SameSite=Strict`. Todo lo que modifica algo exige además una cabecera propia y el mismo origen.
 - El token del lanzador no sirve para entrar en la web, ni al revés. Un jugador solo puede escribir sus propios datos.
 - Hay límite de intentos por dirección y por cuenta, y límites de tamaño y frecuencia en los envíos.
@@ -27,7 +27,7 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 - Quien conozca un nombre de usuario puede agotar sus intentos y bloquearle el inicio de sesión durante un rato. Las sesiones ya abiertas siguen funcionando.
 - Los dibujos se piden a GitHub, que ve la dirección IP de quien abre la web.
 - El navegador envía la cookie de sesión a cualquier otra web publicada con el mismo nombre en otro puerto.
-- Todas las cuentas del servidor pueden ver todos sus lockes.
+- Al registrarse se puede saber si un nombre de usuario ya existe.
 
 ## Dependencias
 

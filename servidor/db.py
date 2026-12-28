@@ -9,14 +9,15 @@ CREATE TABLE IF NOT EXISTS usuarios(
 CREATE TABLE IF NOT EXISTS sesiones(
   huella TEXT PRIMARY KEY, usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
   tipo TEXT NOT NULL CHECK(tipo IN('web','cliente')), caduca INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS invitaciones(
-  huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id));
 CREATE TABLE IF NOT EXISTS lockes(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, desde_bolas INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL,
   parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER);
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER,
+  PRIMARY KEY(locke, usuario));
+CREATE TABLE IF NOT EXISTS miembros(
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   PRIMARY KEY(locke, usuario));
 CREATE TABLE IF NOT EXISTS encuentros(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
@@ -56,7 +57,13 @@ class Base:
         self.con.row_factory = sqlite3.Row
         self.cerrojo = threading.RLock()
         self.con.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
+        antigua = not self.uno("SELECT 1 FROM sqlite_master WHERE name='miembros'")
         self.con.executescript(ESQUEMA)
+        with self.tx() as c:
+            if antigua:                        # de cuando no había miembros: siguen dentro los que ya jugaban y el administrador
+                c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
+                c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
+            c.execute("DROP TABLE IF EXISTS invitaciones")
 
     @contextmanager
     def tx(self):

@@ -22,6 +22,7 @@ MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapa
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
+MAX_CUENTAS = 200                             # el registro es abierto: que nadie llene la base de datos
 MAGIA = b"SLKP1\n"
 
 CABECERAS = {
@@ -86,6 +87,7 @@ def crear_app(carpeta, hosts=()):
     db = Base(carpeta)
     oyentes = {}                                  # locke -> {cola: usuario}
     lim_ip, lim_usuario = Limite(15, 300), Limite(40, 3600)
+    lim_registro = Limite(10, 3600)
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
 
     def ip(req):
@@ -116,9 +118,13 @@ def crear_app(carpeta, hosts=()):
     def cualquiera(req):
         return quien_cliente(req) if "authorization" in req.headers else quien(req)
 
-    def el_locke(req):
+    def miembro(u, locke):
+        return bool(db.uno("SELECT 1 FROM miembros WHERE locke=? AND usuario=?", locke, u["id"]))
+
+    def el_locke(req, u):
+        """Quien no está dentro recibe lo mismo que si el locke no existiera."""
         l = db.uno("SELECT * FROM lockes WHERE id=?", req.path_params["id"])
-        if not l:
+        if not l or not (u["admin"] or miembro(u, l["id"])):
             raise HTTPException(404, "Ese locke no existe")
         return l
 
@@ -161,21 +167,21 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse(dict(token=abrir(u["id"], "cliente", 90), nombre=u["nombre"]))
 
     async def registro(req):
-        d = v.dic(await cuerpo(req, 4096), dict(invitacion=lambda x: v.texto(x, 100, 1), usuario=v.usuario, clave=v.clave))
-        if not lim_ip.permite(ip(req)):
-            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
-        h, ahora = huella(d["invitacion"]), int(time.time())
-        vale = "SELECT 1 FROM invitaciones WHERE huella=? AND usada_por IS NULL AND caduca>?"
-        if not db.uno(vale, h, ahora):
-            raise HTTPException(403, "La invitación no vale o ya se ha usado")
+        """Abierto a cualquiera, pero una cuenta nueva no ve nada hasta que el administrador la mete en un locke."""
+        d = v.dic(await cuerpo(req, 4096), dict(usuario=v.usuario, clave=v.clave))
+        if not lim_registro.permite(ip(req)):
+            raise HTTPException(429, "Demasiadas cuentas nuevas desde tu conexión. Prueba dentro de una hora.")
+
+        def comprobar(uno):
+            if uno("SELECT 1 FROM usuarios WHERE nombre=?", d["usuario"]):
+                raise HTTPException(409, "Ese nombre ya está cogido")
+            if uno("SELECT count(*) n FROM usuarios")["n"] >= MAX_CUENTAS:
+                raise HTTPException(403, "No caben más cuentas. Avisa al administrador.")
+        comprobar(db.uno)
         clave = await run_in_threadpool(cifrar_clave, d["clave"])
         with db.tx() as c:
-            if not c.execute(vale, (h, ahora)).fetchone():
-                raise HTTPException(403, "La invitación no vale o ya se ha usado")
-            if c.execute("SELECT 1 FROM usuarios WHERE nombre=?", (d["usuario"],)).fetchone():
-                raise HTTPException(409, "Ese nombre ya está cogido")
-            n = c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES(?,?,?)", (d["usuario"], clave, ahora)).lastrowid
-            c.execute("UPDATE invitaciones SET usada_por=? WHERE huella=?", (n, h))
+            comprobar(db.uno)
+            n = c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES(?,?,?)", (d["usuario"], clave, int(time.time()))).lastrowid
         return con_cookie(dict(id=n, nombre=d["usuario"], admin=False), abrir(n, "web", 30))
 
     async def salir(req):
@@ -189,37 +195,33 @@ def crear_app(carpeta, hosts=()):
         u = quien(req)
         return JSONResponse(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])))
 
-    async def invitar(req):
-        quien(req, admin=True)
-        await cuerpo(req, 100)
-        t = token_nuevo()
-        with db.tx() as c:
-            c.execute("INSERT INTO invitaciones(huella,caduca) VALUES(?,?)", (huella(t), int(time.time()) + 7 * DIA))
-        return JSONResponse(dict(invitacion=t))
-
     # --- lockes ---
     PUBLICO = "id,nombre,desde_bolas,creado,parche_sha,base_sha,final_sha,final_tam"
 
     async def lockes(req):
         if req.method == "GET":
-            cualquiera(req)
-            return JSONResponse(db.todo(f"SELECT {PUBLICO},(SELECT count(*) FROM jugadores WHERE locke=lockes.id) jugadores FROM lockes ORDER BY id DESC"))
-        quien(req, admin=True)
+            u = cualquiera(req)
+            # El administrador ve todos en la web; en el lanzador, como cualquiera, solo donde juega
+            todos = u["admin"] and "authorization" not in req.headers
+            return JSONResponse(db.todo(f"SELECT {PUBLICO},(SELECT count(*) FROM miembros WHERE locke=lockes.id) jugadores FROM lockes "
+                                        "WHERE ? OR id IN (SELECT locke FROM miembros WHERE usuario=?) ORDER BY id DESC", bool(todos), u["id"]))
+        u = quien(req, admin=True)
         d = v.dic(await cuerpo(req, 4096), dict(nombre=lambda x: v.texto(x.strip() if type(x) is str else x, 40, 1), desde_bolas=v.booleano))
         with db.tx() as c:
             n = c.execute("INSERT INTO lockes(nombre,desde_bolas,creado) VALUES(?,?,?)", (d["nombre"], d["desde_bolas"], int(time.time()))).lastrowid
+            c.execute("INSERT INTO miembros VALUES(?,?)", (n, u["id"]))
         return JSONResponse(dict(id=n))
 
     async def parche(req):
         if req.method == "GET":
-            u, l = cualquiera(req), el_locke(req)
+            u = cualquiera(req)
+            l = el_locke(req, u)
             if not l["parche"]:
                 raise HTTPException(404, "Este locke aún no tiene ROM")
             if not lim_parche.permite(u["id"]):
                 raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
             return FileResponse(os.path.join(carpeta, "parches", l["parche"]), media_type="application/octet-stream")
-        quien(req, admin=True)
-        l = el_locke(req)
+        l = el_locke(req, quien(req, admin=True))
         if db.uno("SELECT 1 FROM jugadores WHERE locke=?", l["id"]):
             raise HTTPException(409, "Ya hay gente jugando: la ROM no se puede cambiar")
         base, final = v.sha(req.headers.get("x-base")), v.sha(req.headers.get("x-final"))
@@ -254,10 +256,10 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse({})
 
     async def ver(req):
-        quien(req)
-        l = el_locke(req)
+        l = el_locke(req, quien(req))
         ahora = int(time.time())
-        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto FROM jugadores j JOIN usuarios u ON u.id=j.usuario WHERE j.locke=? ORDER BY u.nombre", l["id"])
+        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
+                      "WHERE j.locke IS NOT NULL OR u.id IN (SELECT usuario FROM miembros WHERE locke=?) ORDER BY u.nombre", l["id"], l["id"])
         for j in jug:
             j["estado"] = json.loads(j["estado"]) if j["estado"] else None
             j["conectado"] = bool(j["visto"] and ahora - j["visto"] < 45)
@@ -270,14 +272,27 @@ def crear_app(carpeta, hosts=()):
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
 
     async def cajas(req):
-        quien(req)
-        f = db.uno("SELECT cajas FROM jugadores WHERE locke=? AND usuario=?", req.path_params["id"], req.path_params["usuario"])
+        l = el_locke(req, quien(req))
+        f = db.uno("SELECT cajas FROM jugadores WHERE locke=? AND usuario=?", l["id"], req.path_params["usuario"])
         return Response((f and f["cajas"]) or "[]", media_type="application/json")
+
+    async def miembros(req):
+        """El administrador decide, entre todas las cuentas, quién está en el locke. Sacar a alguien no borra lo que ya hizo."""
+        l = el_locke(req, quien(req, admin=True))
+        if req.method == "GET":
+            return JSONResponse(db.todo("SELECT id,nombre,EXISTS(SELECT 1 FROM miembros WHERE locke=? AND usuario=usuarios.id) dentro FROM usuarios ORDER BY nombre", l["id"]))
+        d = v.dic(await cuerpo(req, 4096), dict(usuario=v.rango(1, 2**53), dentro=v.booleano))
+        with db.tx() as c:
+            if not c.execute("SELECT 1 FROM usuarios WHERE id=?", (d["usuario"],)).fetchone():
+                raise HTTPException(404, "Esa cuenta no existe")
+            c.execute("INSERT OR IGNORE INTO miembros VALUES(?,?)" if d["dentro"] else "DELETE FROM miembros WHERE locke=? AND usuario=?", (l["id"], d["usuario"]))
+        avisar(l["id"], [])
+        return JSONResponse({})
 
     async def anular(req):
         """El administrador puede anular un encuentro o una muerte (un fallo, una partida de prueba...). Queda escrito."""
         a = quien(req, admin=True)
-        l = el_locke(req)
+        l = el_locke(req, a)
         d = v.dic(await cuerpo(req, 4096), dict(tipo=lambda x: x, id=v.rango(1, 2**53), motivo=lambda x: v.texto(x, 200, 3)))
         tabla = {"encuentro": "encuentros", "muerte": "muertes"}.get(d["tipo"] if type(d["tipo"]) is str else "")
         if not tabla:
@@ -294,11 +309,15 @@ def crear_app(carpeta, hosts=()):
 
     async def directo(req):
         u = quien(req)
-        l = el_locke(req)
+        l = el_locke(req, u)
         colas = oyentes.setdefault(l["id"], {})
         if sum(x == u["id"] for x in colas.values()) >= 6:
             raise HTTPException(429, "Demasiadas pestañas abiertas")
         token = req.cookies.get(COOKIE)
+
+        def sigue():                              # por si ha cerrado sesión o le han sacado del locke
+            x = buscar(token, "web")
+            return x and (x["admin"] or miembro(x, l["id"]))
 
         async def emitir():
             cola = asyncio.Queue(100)
@@ -308,9 +327,11 @@ def crear_app(carpeta, hosts=()):
                 while True:
                     try:
                         n = await asyncio.wait_for(cola.get(), 20)
+                        if not sigue():
+                            return
                         yield f"data: {json.dumps(n, ensure_ascii=False)}\n\n"
                     except asyncio.TimeoutError:
-                        if not buscar(token, "web"):
+                        if not sigue():
                             return
                         yield ": sigo aquí\n\n"
             finally:
@@ -319,7 +340,10 @@ def crear_app(carpeta, hosts=()):
 
     # --- lanzador ---
     async def datos(req):
-        u, l = quien_cliente(req), el_locke(req)
+        u = quien_cliente(req)
+        l = el_locke(req, u)
+        if not miembro(u, l["id"]):
+            raise HTTPException(403, "No estás en este locke")
         if not lim_datos.permite(u["id"]):
             raise HTTPException(429, "Demasiados envíos")
         d = v.envio(await cuerpo(req, 2 * 2**20))
@@ -353,9 +377,8 @@ def crear_app(carpeta, hosts=()):
         Route("/", portada),
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
-        Route("/api/invitaciones", invitar, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]),
-        Route(L + "/directo", directo), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Mount("/", StaticFiles(directory=WEB)),
     ], exception_handlers={HTTPException: error_http, v.Invalido: error_datos, ClientDisconnect: cortado, Exception: error_interno})

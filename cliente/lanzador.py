@@ -1,31 +1,51 @@
-"""Ventana del lanzador."""
-import ctypes, os, queue, threading, tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+"""Ventana del lanzador: entrar una vez, elegir locke y jugar. Usa los colores de la web en modo oscuro."""
+import ctypes, os, queue, sys, threading, tkinter as tk, webbrowser
+from tkinter import filedialog, messagebox
 
 from .nucleo import Sesion, cargar_ajustes, guardar_ajustes, preparar_rom
 from .parche import ParcheMalo
 from .red import Rechazado, Servidor, SinRed
+
+PAPEL, HOJA, TINTA, SUAVE, LINEA = "#171926", "#20233a", "#f0ead9", "#a5a5b8", "#3a3e5a"
+ORO, BIEN, MAL = "#f0b93e", "#58c07a", "#f0837a"
+LETRA, NEGRITA = "Segoe UI", "Segoe UI Semibold"
+ICONO = os.path.join(getattr(sys, "_MEIPASS", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "cliente", "icono.ico")
 
 
 class Ventana(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("Sincrolocke")
-        self.minsize(460, 0)
-        self.resizable(True, False)
+        self.configure(bg=PAPEL)
+        self.e = self.winfo_fpixels("1i") / 96                  # escala de la pantalla
+        self.minsize(self.px(500), self.px(200))
+        self.resizable(False, False)
+        self.adornar()
         self.a, self.cola, self.jugando = cargar_ajustes(), queue.Queue(), False
         self.v = {k: tk.StringVar(value=self.a.get(k, "")) for k in ("servidor", "usuario", "melonds", "original")}
         self.v["clave"], self.texto = tk.StringVar(), tk.StringVar()
-        self.marco = ttk.Frame(self, padding=16)
-        self.marco.pack(fill="both", expand=True)
-        self.marco.columnconfigure(1, weight=1)
-        ttk.Label(self, textvariable=self.texto, padding=(16, 0, 16, 16), wraplength=430).pack(fill="x")
+        self.cabecera = tk.Frame(self, bg=HOJA)
+        self.cabecera.pack(fill="x")
+        tk.Frame(self, bg=LINEA, height=1).pack(fill="x")
+        self.marco = tk.Frame(self, bg=PAPEL)
+        self.marco.pack(fill="both", expand=True, padx=self.px(22), pady=self.px(20))
         self.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.after(100, self.bombear)
         if self.a.get("token") and self.a.get("servidor"):
-            self.pantalla_jugar()
+            self.pantalla_lockes()
         else:
             self.pantalla_entrar()
+
+    def px(self, n):
+        return round(n * self.e)
+
+    def adornar(self):
+        try:
+            self.iconbitmap(default=ICONO)
+            self.update_idletasks()                             # barra de título oscura (Windows 10 2004 o posterior)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.windll.user32.GetParent(self.winfo_id()), 20, ctypes.byref(ctypes.c_int(1)), 4)
+        except (tk.TclError, OSError):
+            pass
 
     # Tk solo se toca desde su hilo: el resto deja aquí lo que quiera hacer
     def bombear(self):
@@ -34,35 +54,123 @@ class Ventana(tk.Tk):
         self.after(100, self.bombear)
 
     def fondo(self, trabajo, bien, mal=None):
+        """Hace `trabajo` en otro hilo. Si entretanto se cambia de pantalla, el resultado se descarta."""
+        pantalla = self.pantalla
+
+        def llega(f, *a):
+            if pantalla is self.pantalla:
+                f(*a)
+
+        def falla(e):
+            if isinstance(e, Rechazado) and e.codigo == 401 and self.a.get("token"):
+                self.jugando = False
+                self.olvidar("Tu sesión ha caducado. Entra otra vez.")
+                return
+            self.decir("No hay conexión con el servidor." if isinstance(e, SinRed) else str(e), MAL)
+            if mal:
+                mal()
+
         def hilo():
             try:
                 r = trabajo()
-                self.cola.put(lambda: bien(r))
+                self.cola.put(lambda: llega(bien, r))
             except (SinRed, Rechazado, ParcheMalo, ValueError, OSError) as e:
-                self.cola.put(lambda e=e: (self.texto.set("No hay conexión con el servidor." if isinstance(e, SinRed) else str(e)), mal and mal(e)))
+                self.cola.put(lambda e=e: llega(falla, e))
         threading.Thread(target=hilo, daemon=True).start()
 
-    def limpiar(self):
-        for w in self.marco.winfo_children():
-            w.destroy()
+    # --- piezas ---
+    def rotulo(self, padre, texto, tam=10, color=TINTA, letra=LETRA, **k):
+        return tk.Label(padre, text=texto, bg=padre["bg"], fg=color, font=(letra, tam), anchor="w", justify="left", bd=0, padx=0, pady=0, **k)
 
-    def campo(self, fila, nombre, clave, **k):
-        ttk.Label(self.marco, text=nombre).grid(row=fila, column=0, sticky="w", pady=4, padx=(0, 10))
-        e = ttk.Entry(self.marco, textvariable=self.v[clave], **k)
-        e.grid(row=fila, column=1, sticky="ew", pady=4)
+    def boton(self, padre, texto, accion, principal=False, grande=False):
+        """Devuelve (borde, botón). El borde se ilumina al pasar por encima o al llegar con el teclado."""
+        borde = tk.Frame(padre, bg=TINTA if principal else LINEA)
+        b = tk.Button(borde, text=texto, command=accion, relief="flat", bd=0, highlightthickness=0, cursor="hand2",
+                      font=(NEGRITA if principal else LETRA, 12 if grande else 10), padx=self.px(14), pady=self.px(8 if grande else 4),
+                      bg=TINTA if principal else HOJA, fg=PAPEL if principal else TINTA, disabledforeground=SUAVE,
+                      activebackground=ORO if principal else LINEA, activeforeground=PAPEL if principal else TINTA)
+        b.pack(fill="both", expand=True, padx=1, pady=1)
+        b.bind("<Return>", lambda _: b.invoke())
+        self.iluminar(borde, b, borde["bg"])
+        return borde, b
+
+    def iluminar(self, borde, w, normal):
+        for ev, c in (("<Enter>", ORO), ("<FocusIn>", ORO), ("<Leave>", normal), ("<FocusOut>", normal)):
+            w.bind(ev, lambda _, c=c: borde.configure(bg=c), add="+")
+
+    def activar(self, b, si, principal=True):
+        b.configure(state="normal" if si else "disabled", bg=(TINTA if principal else HOJA) if si else LINEA, cursor="hand2" if si else "arrow")
+
+    def panel(self):
+        borde = tk.Frame(self.marco, bg=LINEA)
+        borde.pack(fill="x", pady=(0, self.px(12)))
+        p = tk.Frame(borde, bg=HOJA, padx=self.px(18), pady=self.px(16))
+        p.pack(fill="both", expand=True, padx=1, pady=1)
+        return p
+
+    def campo(self, padre, nombre, clave, **k):
+        self.rotulo(padre, nombre, letra=NEGRITA).pack(fill="x")
+        borde = tk.Frame(padre, bg=LINEA)
+        borde.pack(fill="x", pady=(self.px(4), self.px(12)))
+        e = tk.Entry(borde, textvariable=self.v[clave], font=(LETRA, 11), bg=PAPEL, fg=TINTA, insertbackground=TINTA, relief="flat", bd=0,
+                     selectbackground=ORO, selectforeground=PAPEL, **k)
+        fondo = tk.Frame(borde, bg=PAPEL)
+        fondo.pack(fill="x", padx=1, pady=1)
+        e.pack(in_=fondo, fill="x", padx=self.px(9), pady=self.px(7))
+        e.lift()
+        self.iluminar(borde, e, LINEA)
         return e
 
-    def pantalla_entrar(self):
-        self.limpiar()
-        self.campo(0, "Dirección del servidor", "servidor")
-        self.campo(1, "Usuario", "usuario")
-        self.campo(2, "Contraseña", "clave", show="•").bind("<Return>", lambda _: self.entrar())
-        self.b = ttk.Button(self.marco, text="Entrar", command=self.entrar)
-        self.b.grid(row=3, column=1, sticky="e", pady=(10, 0))
+    def pantalla_nueva(self, dentro):
+        """Vacía la ventana y pinta la cabecera. `self.pantalla` identifica la pantalla actual."""
+        self.pantalla = object()
+        for w in self.marco.winfo_children() + self.cabecera.winfo_children():
+            w.destroy()
+        c = tk.Frame(self.cabecera, bg=HOJA, padx=self.px(18), pady=self.px(10))
+        c.pack(fill="x")
+        n = self.px(22)
+        bola = tk.Canvas(c, width=n, height=n, bg=HOJA, highlightthickness=0)
+        bola.pack(side="left", padx=(0, self.px(8)))
+        m = self.px(1)
+        bola.create_arc(m, m, n - m, n - m, start=0, extent=180, fill=ORO, outline="")
+        bola.create_arc(m, m, n - m, n - m, start=180, extent=180, fill=TINTA, outline="")
+        bola.create_rectangle(0, n * .44, n, n * .56, fill=HOJA, outline="")
+        bola.create_oval(n * .3, n * .3, n * .7, n * .7, fill=HOJA, outline="")
+        bola.create_oval(n * .39, n * .39, n * .61, n * .61, fill=TINTA, outline="")
+        self.rotulo(c, "Sincrolocke", 12, letra=NEGRITA).pack(side="left")
+        if dentro:
+            self.salir = self.boton(c, "Cerrar sesión", self.olvidar)[1]
+            self.salir.master.pack(side="right")
+            self.rotulo(c, self.a.get("usuario", ""), color=SUAVE).pack(side="right", padx=self.px(12))
+        self.texto.set("")
+
+    def pie(self):
+        self.estado = tk.Label(self.marco, textvariable=self.texto, bg=PAPEL, fg=SUAVE, font=(LETRA, 10), anchor="w", justify="left", wraplength=self.px(450))
+        self.estado.pack(fill="x")
+
+    def decir(self, texto, color=SUAVE):
+        self.texto.set(texto)
+        self.estado.configure(fg=color)
+
+    # --- entrar ---
+    def pantalla_entrar(self, aviso=""):
+        self.pantalla_nueva(False)
+        p = self.panel()
+        self.rotulo(p, "Entra en Sincrolocke", 17, letra=NEGRITA).pack(fill="x", pady=(0, self.px(12)))
+        campos = [self.campo(p, "Dirección de la web", "servidor"), self.campo(p, "Usuario", "usuario"), self.campo(p, "Contraseña", "clave", show="•")]
+        for c in campos:
+            c.bind("<Return>", lambda _: self.entrar())
+        borde, self.b = self.boton(p, "Entrar", self.entrar, principal=True, grande=True)
+        borde.pack(fill="x", pady=(self.px(4), 0))
+        self.pie()
+        self.decir(aviso or "Es la misma cuenta que en la web. Solo tendrás que entrar una vez.")
+        next((c for c in campos if not c.get()), campos[-1]).focus_set()
 
     def entrar(self):
-        self.texto.set("Entrando…")
-        self.b.state(["disabled"])
+        if self.b["state"] == "disabled":
+            return
+        self.decir("Entrando…")
+        self.activar(self.b, False)
         url, u, c = self.v["servidor"].get(), self.v["usuario"].get().strip(), self.v["clave"].get()
         self.v["clave"].set("")
 
@@ -73,64 +181,113 @@ class Ventana(tk.Tk):
         def bien(r):
             self.a.update(servidor=r[0], usuario=r[1]["nombre"], token=r[1]["token"])
             guardar_ajustes(self.a)
-            self.texto.set("")
-            self.pantalla_jugar()
-        self.fondo(trabajo, bien, lambda e: self.b.state(["!disabled"]))
+            self.pantalla_lockes()
+        self.fondo(trabajo, bien, lambda: self.activar(self.b, True))
 
-    def pantalla_jugar(self):
-        self.limpiar()
-        self.srv = Servidor(self.a["servidor"], self.a["token"])
-        ttk.Label(self.marco, text="Locke").grid(row=0, column=0, sticky="w", pady=4)
-        self.lista = ttk.Combobox(self.marco, state="readonly")
-        self.lista.grid(row=0, column=1, columnspan=2, sticky="ew", pady=4)
-        for f, (n, k, tipos) in enumerate((("melonDS.exe", "melonds", [("melonDS", "*.exe")]), ("Tu HeartGold original", "original", [("ROM de DS", "*.nds")])), 1):
-            self.campo(f, n, k)
-            ttk.Button(self.marco, text="Elegir…", command=lambda k=k, t=tipos: self.elegir(k, t)).grid(row=f, column=2, padx=(6, 0))
-        self.b = ttk.Button(self.marco, text="Jugar", command=self.jugar)
-        self.b.grid(row=3, column=1, columnspan=2, sticky="e", pady=(10, 0))
-        ttk.Button(self.marco, text="Cambiar de cuenta", command=self.olvidar).grid(row=3, column=0, sticky="w", pady=(10, 0))
-        self.b.state(["disabled"])
-
-        def bien(l):
-            self.lockes = [x for x in l if x["final_sha"]]
-            self.lista["values"] = [x["nombre"] for x in self.lockes]
-            if self.lockes:
-                i = next((i for i, x in enumerate(self.lockes) if x["id"] == self.a.get("locke")), 0)
-                self.lista.current(i)
-                self.b.state(["!disabled"])
-            else:
-                self.texto.set("Todavía no hay ningún locke listo. El administrador tiene que crearlo en la web.")
-        self.fondo(lambda: self.srv.pedir("GET", "/api/lockes"), bien, lambda e: isinstance(e, Rechazado) and e.codigo == 401 and self.pantalla_entrar())
-
-    def elegir(self, k, tipos):
-        r = filedialog.askopenfilename(filetypes=tipos)
-        if r:
-            self.v[k].set(os.path.normpath(r))
-
-    def olvidar(self):
+    def olvidar(self, aviso=""):
         if not self.jugando:
             self.a.pop("token", None)
             guardar_ajustes(self.a)
-            self.pantalla_entrar()
+            self.pantalla_entrar(aviso)
+
+    # --- tus lockes ---
+    def pantalla_lockes(self):
+        self.pantalla_nueva(True)
+        self.srv = Servidor(self.a["servidor"], self.a["token"])
+        f = tk.Frame(self.marco, bg=PAPEL)
+        f.pack(fill="x", pady=(0, self.px(14)))
+        self.rotulo(f, "Tus lockes", 17, letra=NEGRITA).pack(side="left")
+        self.boton(f, "Actualizar", self.pantalla_lockes)[0].pack(side="right")
+        lista = tk.Frame(self.marco, bg=PAPEL)
+        lista.pack(fill="x")
+        self.pie()
+        self.decir("Cargando…")
+
+        def bien(l):
+            self.lockes = l
+            for x in l:
+                self.tarjeta(lista, x)
+            self.decir("" if l else "Todavía no estás en ningún locke. Pide al administrador que te añada y pulsa Actualizar.")
+        self.fondo(lambda: self.srv.pedir("GET", "/api/lockes"), bien)
+
+    def tarjeta(self, padre, l):
+        listo, n = bool(l["final_sha"]), l["jugadores"]
+        borde = tk.Frame(padre, bg=LINEA)
+        borde.pack(fill="x", pady=(0, self.px(10)))
+        t = tk.Frame(borde, bg=HOJA, padx=self.px(18), pady=self.px(14), takefocus=listo, cursor="hand2" if listo else "arrow")
+        t.pack(fill="x", padx=1, pady=1)
+        self.rotulo(t, "›" if listo else "", 16, ORO).pack(side="right")
+        self.rotulo(t, l["nombre"], 13, letra=NEGRITA, wraplength=self.px(380)).pack(fill="x")
+        self.rotulo(t, ("1 jugador" if n == 1 else f"{n} jugadores") if listo else "El administrador aún no ha subido la ROM", color=SUAVE).pack(fill="x")
+        if listo:
+            for w in (t, *t.winfo_children()):
+                w.bind("<Button-1>", lambda _: self.pantalla_locke(l))
+            for ev in ("<Return>", "<space>"):
+                t.bind(ev, lambda _: self.pantalla_locke(l))
+            self.iluminar(borde, t, LINEA)
+
+    # --- un locke ---
+    def pantalla_locke(self, l):
+        self.pantalla_nueva(True)
+        self.locke = l
+        f = tk.Frame(self.marco, bg=PAPEL)
+        f.pack(fill="x", pady=(0, self.px(14)))
+        borde, self.volver = self.boton(f, "‹ Tus lockes", self.pantalla_lockes)
+        borde.pack(side="left")
+        self.boton(f, "Ver en la web", lambda: webbrowser.open(f"{self.a['servidor']}/#locke={int(l['id'])}"))[0].pack(side="right")
+        p = self.panel()
+        self.rotulo(p, l["nombre"], 17, letra=NEGRITA, wraplength=self.px(420)).pack(fill="x", pady=(0, self.px(12)))
+        self.elegibles = [self.archivo(p, "melonDS", "melonds", [("melonDS", "*.exe")]), self.archivo(p, "Tu HeartGold original", "original", [("ROM de DS", "*.nds")])]
+        borde, self.b = self.boton(p, "Jugar", self.jugar, principal=True, grande=True)
+        borde.pack(fill="x", pady=(self.px(8), 0))
+        self.pie()
+        self.decir("Deja esta ventana abierta mientras juegas.")
+        self.b.focus_set()
+
+    def archivo(self, padre, nombre, clave, tipos):
+        f = tk.Frame(padre, bg=HOJA)
+        f.pack(fill="x", pady=(0, self.px(10)))
+        borde, b = self.boton(f, "Elegir…", lambda: elegir())
+        borde.pack(side="right", padx=(self.px(10), 0))
+        self.rotulo(f, nombre, letra=NEGRITA).pack(fill="x")
+        e = self.rotulo(f, "", wraplength=self.px(330))
+        e.pack(fill="x")
+
+        def pintar():
+            r = self.v[clave].get()
+            ok = os.path.isfile(r)
+            e.configure(text=os.path.basename(r) if ok else "Sin elegir" if not r else "Ya no está donde estaba", fg=SUAVE if ok else ORO)
+
+        def elegir():
+            r = filedialog.askopenfilename(parent=self, title=nombre, filetypes=tipos)
+            if r:
+                self.v[clave].set(os.path.normpath(r))
+                pintar()
+        pintar()
+        return b
 
     def jugar(self):
-        l, m, o = self.lockes[self.lista.current()], self.v["melonds"].get(), self.v["original"].get()
+        l, m, o = self.locke, self.v["melonds"].get(), self.v["original"].get()
         if not os.path.isfile(m) or not os.path.isfile(o):
-            self.texto.set("Elige dónde está tu melonDS.exe y tu HeartGold original.")
+            self.decir("Elige dónde están tu melonDS.exe y tu HeartGold original.", ORO)
             return
-        self.a.update(melonds=m, original=o, locke=l["id"])
+        self.a.update(melonds=m, original=o)
         guardar_ajustes(self.a)
-        self.b.state(["disabled"])
-        self.texto.set("Preparando la ROM del locke…")
+        self.ocupar(True)
+        self.decir("Preparando la ROM del locke…")
 
-        def bien(ruta):
-            self.jugando = True
-            Sesion(self.srv, l, m, ruta, lambda t: self.cola.put(lambda: self.texto.set(t)), lambda: self.cola.put(self.acabado)).start()
-        self.fondo(lambda: preparar_rom(self.srv, l, o), bien, lambda e: self.b.state(["!disabled"]))
+        def avisa(t):
+            color = BIEN if t.startswith("En directo") else MAL if t.startswith(("Sin conexión", "El servidor no", "Error")) else SUAVE
+            self.cola.put(lambda: self.decir(t, color))
+        empieza = lambda ruta: Sesion(self.srv, l, m, ruta, avisa, lambda: self.cola.put(lambda: self.ocupar(False))).start()
+        self.fondo(lambda: preparar_rom(self.srv, l, o), empieza, lambda: self.ocupar(False))
 
-    def acabado(self):
-        self.jugando = False
-        self.b.state(["!disabled"])
+    def ocupar(self, si):
+        self.jugando = si
+        self.b.configure(text="Jugando…" if si else "Jugar")
+        self.activar(self.b, not si)
+        for b in (self.volver, self.salir, *self.elegibles):
+            self.activar(b, not si, principal=False)
 
     def cerrar(self):
         if self.jugando and not messagebox.askokcancel("Sincrolocke", "Si cierras el lanzador dejarán de enviarse tus datos y saldrá un aviso en el locke. ¿Cerrar?"):
