@@ -384,14 +384,18 @@ def test_la_partida_sigue_en_otro_dispositivo(m):
     assert sube(m.lanz, "melonds", b"punto", a["turno"], 160).json() == dict(version=2)
     assert sube(m.lanz, "melonds", b"punto 2", a["turno"], 220).json() == dict(version=3)
     assert len(list((m.dir / "partidas").iterdir())) == 2   # lo sustituido se borra
+    mira = movil.get(P).json()                              # mirar no le quita el turno al ordenador
+    assert "turno" not in mira and mira["version"] == 3 and mira["jugado"] is None
+    assert sube(m.lanz, "melonds", b"punto 2", a["turno"], 220).json() == dict(version=4)
     b = abre(movil)
-    assert b["version"] == 3 and {k: (x["version"], x["tiempo"]) for k, x in b["partidas"].items()} == dict(sav=(1, 100), melonds=(3, 220))
+    assert b["version"] == 4 and {k: (x["version"], x["tiempo"]) for k, x in b["partidas"].items()} == dict(sav=(1, 100), melonds=(4, 220))
     assert movil.get(P + "/sav").content == sav and movil.get(P + "/melonds").content == b"punto 2" and movil.get(P + "/web").status_code == 404
     # el ordenador ya no puede pisar lo del móvil, ni con la partida ni con los datos
     assert sube(m.lanz, "sav", sav, a["turno"]).status_code == 409
     assert m.manda(dict(envio(), turno=a["turno"])).status_code == 409
     assert movil.post(f"/api/cliente/lockes/{m.id}/datos", json=dict(envio(), turno=b["turno"])).status_code == 200
     assert m.manda(envio(110)).status_code == 200          # lanzador antiguo, sin turno
+    assert movil.get(P).json()["jugado"] == 110
 
 
 def test_partidas_ajenas_o_malas(m):

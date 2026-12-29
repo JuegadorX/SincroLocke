@@ -2,7 +2,7 @@
 import ctypes, os, queue, sys, threading, time, tkinter as tk, webbrowser
 from tkinter import filedialog, messagebox
 
-from .nucleo import Sesion, cargar_ajustes, guardar_ajustes, preparar_partida, preparar_rom
+from .nucleo import Sesion, buscar_archivos, buscar_carpeta, cargar_ajustes, guardar_ajustes, preparar_partida, preparar_rom, subir_partidas
 from .parche import ParcheMalo
 from .red import Rechazado, Servidor, SinRed, normalizar
 
@@ -33,6 +33,7 @@ class Ventana(tk.Tk):
         self.adornar()
         self.a, self.cola, self.jugando = cargar_ajustes(), queue.Queue(), False
         self.fija = direccion_fija()
+        buscar_carpeta(self.a)
         if self.fija and self.a.get("servidor") != self.fija:   # la sesión guardada era de otra web
             self.a.pop("token", None)
             self.a["servidor"] = self.fija
@@ -223,6 +224,12 @@ class Ventana(tk.Tk):
             for x in l:
                 self.tarjeta(lista, x)
             self.decir("" if l else "Todavía no estás en ningún locke. Pide al administrador que te añada y pulsa Actualizar.")
+            if l:
+                self.decir("Comprobando tus partidas…")
+                self.fondo(lambda: subir_partidas(self.srv, l, self.a.get("melonds"), self.a["usuario"]), subidas)
+
+        def subidas(s):
+            self.decir("Partida subida: " + ", ".join(s) + ". Ya puedes seguirla en el navegador." if s else "Tus partidas están al día.", BIEN)
         self.fondo(lambda: self.srv.pedir("GET", "/api/lockes"), bien)
 
     def tarjeta(self, padre, l):
@@ -256,8 +263,18 @@ class Ventana(tk.Tk):
         borde, self.b = self.boton(p, "Jugar", self.jugar, principal=True, grande=True)
         borde.pack(fill="x", pady=(self.px(8), 0))
         self.pie()
-        self.decir("Deja esta ventana abierta mientras juegas. Tu partida se guarda sola cada minuto.")
+        nota = "Deja esta ventana abierta mientras juegas. Tu partida se guarda sola cada minuto."
+        self.decir(nota)
         self.b.focus_set()
+        if not all(os.path.isfile(self.v[k].get()) for k in ("melonds", "original")):
+            def bien(r):
+                for k, x in r.items():
+                    self.v[k].set(x)
+                for x in self.elegibles:
+                    x.pintar()
+                self.decir(nota)
+            self.decir("Buscando melonDS y tu HeartGold…")
+            self.fondo(lambda: buscar_archivos(self.a, l["base_sha"]), bien)
 
     def archivo(self, padre, nombre, clave, tipos):
         f = tk.Frame(padre, bg=HOJA)
@@ -279,6 +296,7 @@ class Ventana(tk.Tk):
                 self.v[clave].set(os.path.normpath(r))
                 pintar()
         pintar()
+        b.pintar = pintar
         return b
 
     def jugar(self):
@@ -296,7 +314,7 @@ class Ventana(tk.Tk):
             self.cola.put(lambda: self.decir(t, color))
         def preparar():
             ruta = preparar_rom(self.srv, l, o)
-            return ruta, *preparar_partida(self.srv, l, m, ruta)
+            return ruta, *preparar_partida(self.srv, l, m, ruta, self.a["usuario"])
 
         def seguir(ruta, nube, d, cual):
             self.decir("Preparando tu partida…")
@@ -304,14 +322,14 @@ class Ventana(tk.Tk):
                        lambda: self.ocupar(False))
 
         def listo(r):
-            if r[2]["que"] == "preguntar" or r[2].get("sin_guardar"):
+            if r[2].get("sin_guardar"):
                 self.preguntar(*r, seguir)
             else:
                 seguir(*r, r[2]["que"])
         self.fondo(preparar, listo, lambda: self.ocupar(False))
 
     def preguntar(self, ruta, nube, d, seguir):
-        """Se ha jugado en otro sitio y no se puede saber solo con qué partida seguir."""
+        """Lo último se jugó en el navegador sin guardar dentro del juego: es lo único que melonDS no puede recoger solo."""
         def cuanto(x):
             if not x:
                 return "partida nueva"
@@ -329,12 +347,10 @@ class Ventana(tk.Tk):
         self.jugando = False
         self.pantalla_nueva(True)
         p = self.panel()
-        dos = d["que"] == "preguntar"
-        self.rotulo(p, "¿Con qué partida sigues?" if dos else "Lo último está en el navegador", 17, letra=NEGRITA).pack(fill="x", pady=(0, self.px(10)))
-        t = "Has jugado en dos sitios sin que se sincronizaran. Si eliges la del servidor, la de este ordenador se queda aparte, con «.anterior» en el nombre." if dos else \
-            f"Jugaste en el navegador ({cuanto(remotas.get('web'))}) y lo dejaste sin guardar dentro del juego. Ese autoguardado no se puede abrir en melonDS.\n\nÁbrelo en el navegador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: {remoto}."
+        self.rotulo(p, "Lo último está en el navegador", 17, letra=NEGRITA).pack(fill="x", pady=(0, self.px(10)))
+        t = f"Jugaste en el navegador ({cuanto(remotas.get('web'))}) y lo dejaste sin guardar dentro del juego. Ese autoguardado no se puede abrir en melonDS.\n\nÁbrelo en el navegador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: {remoto}."
         self.rotulo(p, t, color=SUAVE, wraplength=self.px(430)).pack(fill="x", pady=(0, self.px(12)))
-        for texto, cual in ([("La de este ordenador: " + cuanto(nube.local), "local"), ("La del servidor: " + remoto, "bajar")] if dos else [("Seguir desde lo último guardado", "bajar")]) + [("Volver", None)]:
+        for texto, cual in (("Seguir desde lo último guardado", "bajar"), ("Volver", None)):
             self.boton(p, texto, lambda c=cual: elegir(c), principal=cual is None)[0].pack(fill="x", pady=(0, self.px(8)))
         self.pie()
 

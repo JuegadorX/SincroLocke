@@ -1,5 +1,5 @@
 """La página para jugar lleva su propio lector en JavaScript: aquí se comprueba que ve lo mismo que el del lanzador."""
-import json, os, random, shutil, struct, subprocess, sys
+import base64, json, os, random, shutil, struct, subprocess, sys
 
 import pytest
 
@@ -155,3 +155,19 @@ def test_el_emulador_no_lleva_rutas_de_quien_lo_compila():
         with open(os.path.join(WEB, "emu", f), "rb") as g:
             d = g.read().lower().replace(b"/home/web_user", b"")      # la carpeta ficticia de Emscripten
         assert not any(x in d for x in (b":/users/", b":\\users\\", b"/home/", b"scratchpad")), f
+
+
+def test_eligen_igual_la_partida_que_gana():
+    from cliente.nube import gana_local, leer_partida
+    from test_cliente import partida
+    casos = [(dict(id=a, tiempo=x, t=t, nunca=n), dict(id=b, tiempo=y, t=50)) for a in (None, 1, 2) for b in (None, 1) for x in (None, 400, 9000)
+             for y in (0, 900, 2200, 90000) for t in (49, 50, 51) for n in (True, False)]
+    guion = """import { readFileSync } from 'fs'; const { ganaLocal, leerPartida } = await import(process.argv[1]); const x = JSON.parse(readFileSync(0, 'utf8'));
+      console.log(JSON.stringify([x.casos.map(c => ganaLocal(...c)), x.savs.map(s => { const r = leerPartida(new Uint8Array(Buffer.from(s, 'base64'))); return [r.id, r.tiempo]; })]));"""
+    rota = bytearray(partida(5, 77))
+    rota[9] ^= 1
+    savs = [partida(3000000000, 3725, 2, 0x40000), partida(5, 77), bytes(rota), b"\xff" * 524288]
+    r = subprocess.run(["node", "--input-type=module", "-e", guion, "file:///" + os.path.join(WEB, "nube.js").replace("\\", "/")], capture_output=True, text=True, encoding="utf8", timeout=60,
+                       input=json.dumps(dict(casos=casos, savs=[base64.b64encode(s).decode() for s in savs])))
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout) == [[gana_local(*c) for c in casos], [list(leer_partida(s)) for s in savs]]

@@ -1,5 +1,5 @@
 """La partida, sincronizada con el servidor para seguirla en otro dispositivo. La parte del navegador es servidor/web/jugar/nube.js."""
-import gzip, hashlib, io, json, os, struct, threading, time
+import binascii, gzip, hashlib, io, json, os, struct, threading, time
 
 from .red import Rechazado, SinRed
 
@@ -14,7 +14,34 @@ def decidir(local, remoto, propio):
         return dict(que="local")
     a, b = (remoto["partidas"].get(t, {}).get("tiempo") for t in ("melonds" if propio == "web" else "web", "sav"))
     casi = punto <= sav and a is not None and b is not None and a - b <= 30     # cerró nada más guardar: no hay nada que perder
-    return dict(que="preguntar" if local["hay"] and local["sucio"] else "bajar", punto=punto > sav, sin_guardar=otro > max(sav, punto) and not casi)
+    return dict(que="conflicto" if local["hay"] and local["sucio"] else "bajar", punto=punto > sav, sin_guardar=otro > max(sav, punto) and not casi)
+
+
+def leer_partida(d):
+    """(entrenador, segundos jugados) de lo último guardado dentro del juego, o (None, None). El juego guarda dos copias y numera cada una."""
+    mejor = (-1, None, None)
+    for o in (0, 0x40000):
+        b = (d or b"")[o:o + 0xF628]
+        if len(b) == 0xF628:
+            n, tam, marca, _, suma = struct.unpack_from("<IIIHH", b, 0xF618)
+            if (tam, marca) == (0xF628, 0x20060623) and binascii.crc_hqx(b[:0xF618], 0xFFFF) == suma and n > mejor[0]:
+                h, m, s = struct.unpack_from("<HBB", b, 0x86)
+                mejor = n, struct.unpack_from("<I", b, 0x74)[0], h * 3600 + m * 60 + s
+    return mejor[1:]
+
+
+VENTAJA = 1800
+
+
+def gana_local(l, r):
+    """Se ha jugado en dos sitios sin sincronizar: ¿sigue la de aquí? De cada una: id (entrenador), tiempo jugado y t (cuándo se jugó).
+    Manda la más nueva, salvo que sea una partida recién empezada por error: esa no pisa a otra con progreso."""
+    a, b = l["tiempo"] or 0, r["tiempo"] or 0
+    if l["id"] is None and r["id"] is not None:             # aquí ni siquiera se ha guardado dentro del juego
+        return a > b + VENTAJA
+    if l["id"] is not None and (r["id"] is None or (l["nunca"] and l["id"] != r["id"])):
+        return a + VENTAJA >= b
+    return l["t"] >= r["t"]
 
 
 def leer(ruta):
@@ -47,33 +74,83 @@ def desempaquetar(d):
 class Nube:
     """Ficheros de la carpeta del locke: locke.sav (partida), locke.ml8 (autoguardado), punto.json (de qué partida es) y sync.json."""
 
-    def __init__(self, srv, locke, ruta_rom, escribir, con_estado=True):
+    def __init__(self, srv, locke, ruta_rom, escribir, con_estado=True, usuario=None):
+        self.usuario = usuario
         self.srv, self.escribir, self.con_estado, self.sha = srv, escribir, con_estado, locke["final_sha"]
         self.api, c = f"/api/cliente/lockes/{int(locke['id'])}/partida", os.path.dirname(ruta_rom)
         self.sav, self.ml, self.punto, self.sync = (os.path.join(c, x) for x in ("locke.sav", "locke.ml8", "punto.json", "sync.json"))
         self.turno, self.cortada, self.espera, self.cerrojo = None, False, {}, threading.Lock()
 
     def abrir(self):
-        """Coge el turno. Devuelve la decisión y lo que hay a cada lado."""
+        """Coge el turno y decide con qué partida se sigue."""
+        self.mirar_local()
+        self.remoto = self.srv.pedir("POST", self.api, {})
+        self.turno = self.remoto["turno"]
+        return self.resolver()
+
+    def mirar_local(self):
         self.local = dict(base=0, sucio=True)
         try:
             self.local.update(json.loads(leer(self.sync) or b"{}"))
         except ValueError:
             pass
-        self.remoto = self.srv.pedir("POST", self.api, {})
-        self.turno = self.remoto["turno"]
+        self.ajena = (self.local.get("usuario") or self.usuario) != self.usuario   # de otra cuenta que juega en este ordenador
+        self.local["usuario"] = self.usuario
+        if self.ajena:
+            self.local = dict(base=0, sucio=False, usuario=self.usuario)
         self.local["hay"] = os.path.exists(self.sav)
-        return decidir(self.local, self.remoto, "melonds")
+
+    def resolver(self):
+        d = decidir(self.local, self.remoto, "melonds")
+        if d["que"] == "conflicto":
+            p, f, (quien, jugado) = self.remoto["partidas"], self.ficha(), leer_partida(leer(self.sav))
+            tiempos = [x["tiempo"] or 0 for x in p.values()]
+            sav = self.srv.pedir("GET", self.api + "/sav", binario=True) if "sav" in p else None
+            suya = leer_partida(sav)[0]
+            aqui = dict(id=quien, tiempo=max(jugado or 0, f["tiempo"] or 0 if f else 0), nunca=not self.local["base"], t=self.local.get("t") or os.stat(self.sav).st_mtime * 1000)
+            d = dict(d, que="local" if gana_local(aqui, dict(id=suya, tiempo=max(tiempos), t=max(x["momento"] for x in p.values()) * 1000)) else "bajar", choque=True)
+            if d["que"] == "local":
+                d["sin_guardar"] = False
+                if suya is not None and suya != quien:          # la que pierde también se conserva
+                    self.escribir(self.sav + ".servidor", sav)
+        elif self.ajena:                                        # la de otra cuenta se aparta, no se continúa
+            d = dict(punto=False, sin_guardar=False) | d | dict(que="bajar")
+        return d
+
+    def subir_pendiente(self):
+        """Al abrir el lanzador: sube lo que este ordenador tenga y el servidor no, sin quitarle el turno a nadie si no hace falta."""
+        self.mirar_local()
+        if not self.local["hay"] or not self.local["sucio"]:
+            return False
+        self.remoto = self.srv.pedir("GET", self.api)
+        if self.resolver()["que"] != "local":
+            return False
+        d = self.abrir()
+        if d["que"] != "local":
+            return False
+        self.quedarse(d, "local")
+        self.poner_todo()
+        return self.subir()
+
+    def poner_todo(self):
+        if not os.path.exists(self.sav):                        # partida nueva: aún no hay nada
+            return
+        t = self.local.get("t") or int(os.stat(self.sav).st_mtime * 1000)
+        f = self.ficha()
+        self.espera["sav"] = None
+        if f:
+            self.espera["melonds"] = f["tiempo"]
+        self.apuntar(sucio=True, t=t)
 
     def apuntar(self, **k):
         with self.cerrojo:                                      # lo llaman el hilo que vigila y el que sube
             self.local.update(k)
-            self.escribir(self.sync, json.dumps({x: self.local.get(x) for x in ("base", "sucio", "t", "tiempo")}).encode())
+            self.escribir(self.sync, json.dumps({x: self.local.get(x) for x in ("base", "sucio", "t", "tiempo", "usuario")}).encode())
 
     def quedarse(self, d, cual):
         """`cual`: "local" o "bajar". Lo que había en este ordenador se conserva con otro nombre."""
         if cual == "local":
-            if d["que"] != "local":
+            if d["que"] != "local" or d.get("choque"):
                 self.apuntar(base=self.remoto["version"], sucio=True)
             return
         p = self.remoto["partidas"]
@@ -119,6 +196,7 @@ class Nube:
                     if tipo == "sav":
                         d = leer(self.sav)
                         d = d if d and len(d) == SAV else None
+                        tiempo = leer_partida(d)[1]
                     else:
                         f = self.ficha()
                         d = f and empaquetar(f, leer(self.ml))

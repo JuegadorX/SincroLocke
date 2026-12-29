@@ -1,10 +1,10 @@
-import hashlib, struct, sys, zlib
+import binascii, hashlib, struct, sys, time, zlib
 
 import pytest
 
 from cliente import rom
 from cliente.parche import ParcheMalo, aplicar
-from cliente.nube import Nube, decidir, desempaquetar, empaquetar, huella
+from cliente.nube import Nube, decidir, desempaquetar, empaquetar, gana_local, huella, leer_partida
 from cliente.red import Rechazado, SinRed, normalizar
 
 if sys.platform == "win32":
@@ -102,7 +102,37 @@ def test_con_que_partida_se_empieza():
     assert not decidir(l(base=2), r, "melonds")["sin_guardar"]
     r["partidas"]["web"]["tiempo"] = 32
     assert decidir(l(base=2), r, "melonds")["sin_guardar"]
-    assert decidir(l(base=2, sucio=True), remoto(5, sav=5), "melonds") == dict(que="preguntar", punto=False, sin_guardar=False)
+    assert decidir(l(base=2, sucio=True), remoto(5, sav=5), "melonds") == dict(que="conflicto", punto=False, sin_guardar=False)
+
+
+def partida(entrenador=7, tiempo=60, numero=1, hueco=0):
+    """Un .sav como los que escribe HeartGold, con lo justo para reconocerlo."""
+    b = bytearray(0xF628)
+    struct.pack_into("<IHBB", b, 0x74, entrenador, 0, 0, 0)
+    struct.pack_into("<HBB", b, 0x86, tiempo // 3600, tiempo // 60 % 60, tiempo % 60)
+    struct.pack_into("<IIIHH", b, 0xF618, numero, 0xF628, 0x20060623, 0, binascii.crc_hqx(bytes(b[:0xF618]), 0xFFFF))
+    d = bytearray(b"\xff" * 512 * 1024)
+    d[hueco:hueco + len(b)] = b
+    return bytes(d)
+
+
+def test_lee_lo_guardado_dentro_del_juego():
+    assert leer_partida(partida(9, 3725)) == (9, 3725) and leer_partida(None) == leer_partida(b"\xff" * 512 * 1024) == (None, None)
+    d = bytearray(partida(9, 100, 4))
+    d[0x40000:0x40000 + 0xF628] = partida(9, 200, 5)[:0xF628]
+    assert leer_partida(bytes(d)) == (9, 200)
+    d[0x40000 + 0x500] ^= 1                                 # a medio escribir: vale la copia anterior
+    assert leer_partida(bytes(d)) == (9, 100)
+
+
+def test_gana_la_mas_nueva_pero_no_una_empezada_por_error():
+    p = lambda id=1, tiempo=401, t=100, nunca=False: dict(id=id, tiempo=tiempo, t=t, nunca=nunca)
+    assert gana_local(p(t=200), p(t=100)) and not gana_local(p(t=100), p(t=200))
+    assert gana_local(p(nunca=True, t=1), p(None, 900, 200))            # la del lanzador, contra una nueva del navegador sin guardar
+    assert gana_local(p(nunca=True, t=1), p(2, 900, 200))               # ... o recién guardada
+    assert not gana_local(p(nunca=True, t=1), p(2, 36000, 200))         # pero no contra una de diez horas
+    assert not gana_local(p(None, 900, 200), p(1, 401, 100)) and gana_local(p(None, 9000, 1), p(1, 401, 100))
+    assert gana_local(p(2, t=200), p(1, 90000, 100))                    # ha vuelto a empezar a propósito
 
 
 class SrvFalso:
@@ -113,15 +143,16 @@ class SrvFalso:
         if self.caido:
             raise SinRed("caído")
         tipo = ruta.rsplit("/", 1)[1]
-        if metodo == "POST":
-            self.turno += 1
-            return dict(version=self.version, turno=str(self.turno), partidas={k: dict(version=x[0], tiempo=x[2], momento=1) for k, x in self.p.items()})
+        if tipo == "partida":
+            self.miradas = getattr(self, "miradas", 0) + (metodo == "GET")
+            self.turno += metodo == "POST"
+            return dict(version=self.version, turno=str(self.turno), partidas={k: dict(version=x[0], tiempo=x[2], momento=x[3]) for k, x in self.p.items()})
         if metodo == "GET":
             return self.p[tipo][1]
         if cabeceras["X-Turno"] != str(self.turno):
             raise Rechazado(409, "otro sitio")
         self.version += 1
-        self.p[tipo] = (self.version, cuerpo, int(cabeceras["X-Tiempo"]))
+        self.p[tipo] = (self.version, cuerpo, int(cabeceras["X-Tiempo"]), getattr(self, "hora", None) or time.time())
         return dict(version=self.version)
 
 
@@ -135,10 +166,10 @@ def test_la_partida_viaja_entre_ordenadores(tmp_path):
     def pc(nombre):
         c = tmp_path / nombre
         c.mkdir(exist_ok=True)
-        n = Nube(srv, dict(id=1, final_sha="f" * 64), str(c / "locke.nds"), escribir)
+        n = Nube(srv, dict(id=1, final_sha="f" * 64), str(c / "locke.nds"), escribir, usuario="ana")
         return c, n
     c1, n1 = pc("uno")
-    s1, s2 = bytes(512 * 1024), b"\1" * 512 * 1024
+    s1, s2 = partida(7, 100), partida(7, 200, 2)
     (c1 / "locke.sav").write_bytes(s1)                      # quien ya jugaba antes de que existiera esto
     d = n1.abrir()
     assert d == dict(que="local") and n1.local["sucio"]
@@ -165,9 +196,10 @@ def test_la_partida_viaja_entre_ordenadores(tmp_path):
     assert n2.subir() and not n2.espera and srv.version == 3
 
     c1, n1 = pc("uno")
-    d = n1.abrir()
-    assert d == dict(que="preguntar", punto=False, sin_guardar=False)
-    n1.quedarse(d, "bajar")
+    srv.p["sav"] = (*srv.p["sav"][:3], time.time() + 5)
+    d = n1.abrir()                                          # las dos tienen algo sin sincronizar: sigue la más nueva, sin preguntar
+    assert d == dict(que="bajar", punto=False, sin_guardar=False, choque=True)
+    n1.quedarse(d, d["que"])
     assert (c1 / "locke.sav").read_bytes() == s2 and (c1 / "locke.sav.anterior").read_bytes() == s1 and not (c1 / "locke.ml8").exists() and n1.ficha() is None
     assert pc("uno")[1].abrir() == dict(que="local")
 
@@ -178,3 +210,42 @@ def test_autoguardado_del_servidor():
     with pytest.raises(ValueError):
         desempaquetar(empaquetar([], e))
     assert huella(b"") is None
+
+
+def test_al_abrir_el_lanzador_se_sube_lo_que_falta(tmp_path, monkeypatch):
+    from cliente import nucleo
+    srv, rom = SrvFalso(), b"rom de ana"
+    l = dict(id=3, nombre="Prueba", final_sha=huella(rom))
+    c = tmp_path / "lockes" / "3"
+    c.mkdir(parents=True)
+    (c / "locke.nds").write_bytes(rom)
+    (c / "locke.sav").write_bytes(partida(7, 401))
+    monkeypatch.setattr(nucleo, "CARPETA", [str(tmp_path / "lockes")])
+    srv.p["web"], srv.version = (2, b"nueva por error", 500, time.time()), 2       # ya se había empezado otra en el navegador
+    assert nucleo.subir_partidas(srv, [dict(l, final_sha=huella(b"otra"))], None, "ana") == []
+    assert nucleo.subir_partidas(srv, [l], None, "ana") == ["Prueba"]
+    assert srv.p["sav"][0] == 3 and leer_partida(srv.p["sav"][1]) == (7, 401) and srv.p["sav"][2] == 401
+    turno = srv.turno
+    assert nucleo.subir_partidas(srv, [l], None, "ana") == [] and srv.turno == turno      # al día: no le quita el turno a nadie
+    assert nucleo.subir_partidas(srv, [l], None, "luis") == []                             # otra cuenta en el mismo ordenador
+    n = Nube(SrvFalso(), l, str(c / "locke.nds"), nucleo.escribir, usuario="luis")
+    d = n.abrir()
+    n.quedarse(d, d["que"])
+    assert not (c / "locke.sav").exists() and leer_partida((c / "locke.sav.anterior").read_bytes()) == (7, 401)
+
+
+def test_encuentra_la_carpeta_y_los_archivos(tmp_path, monkeypatch):
+    from cliente import nucleo
+    nuevo, viejo = tmp_path / "Descargas", tmp_path / "Juegos"
+    (viejo / "lockes" / "1").mkdir(parents=True)
+    nuevo.mkdir()
+    (viejo / "lockes" / "1" / "locke.sav").write_bytes(b"x")
+    (viejo / "melonDS.exe").write_bytes(b"x")
+    (viejo / "otra.nds").write_bytes(b"otra")
+    (viejo / "original.nds").write_bytes(b"buena")
+    monkeypatch.setattr(nucleo, "CARPETA", [None])
+    monkeypatch.setattr(nucleo, "_sitios", lambda a: [str(nuevo), str(viejo)])
+    a = {}
+    nucleo.buscar_carpeta(a)
+    assert nucleo.carpeta_lockes() == a["lockes"] == str(viejo / "lockes")
+    assert nucleo.buscar_archivos(a, huella(b"buena")) == dict(melonds=str(viejo / "melonDS.exe"), original=str(viejo / "original.nds"))

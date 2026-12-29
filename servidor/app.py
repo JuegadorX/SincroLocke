@@ -436,12 +436,15 @@ def crear_app(carpeta, hosts=()):
             raise HTTPException(409, "Has abierto esta partida en otro sitio")
 
     async def abrir_partida(req):
-        """El dispositivo que abre la partida se queda el turno y se entera de qué hay guardado."""
+        """Qué hay guardado. Con POST, además, el dispositivo se queda el turno: solo él puede escribir."""
         u, l = jugador(req)
-        turno = secrets.token_hex(16)
-        with db.tx() as c:
-            c.execute("INSERT INTO turnos(locke,usuario,turno) VALUES(?,?,?) ON CONFLICT(locke,usuario) DO UPDATE SET turno=excluded.turno", (l, u, turno))
-        return JSONResponse(dict(turno=turno, version=db.uno("SELECT version FROM turnos WHERE locke=? AND usuario=?", l, u)["version"], partidas={
+        r = {}
+        if req.method == "POST":
+            r["turno"] = secrets.token_hex(16)
+            with db.tx() as c:
+                c.execute("INSERT INTO turnos(locke,usuario,turno) VALUES(?,?,?) ON CONFLICT(locke,usuario) DO UPDATE SET turno=excluded.turno", (l, u, r["turno"]))
+        t, j = db.uno("SELECT version FROM turnos WHERE locke=? AND usuario=?", l, u), db.uno("SELECT tiempo FROM jugadores WHERE locke=? AND usuario=?", l, u)
+        return JSONResponse(dict(r, version=t["version"] if t else 0, jugado=j and j["tiempo"], partidas={
             f.pop("tipo"): f for f in db.todo("SELECT tipo,tam,version,tiempo,momento FROM partidas WHERE locke=? AND usuario=?", l, u)}))
 
     async def partida(req):
@@ -531,7 +534,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
-        Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
+        Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),
     ], exception_handlers={HTTPException: error_http, v.Invalido: error_datos, ClientDisconnect: cortado, Exception: error_interno})
     app.state.db = db

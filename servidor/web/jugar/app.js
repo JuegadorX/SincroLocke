@@ -1,5 +1,6 @@
 // Para jugar desde el navegador en el móvil o en el ordenador. Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { borrar, borrarRom, leer, poner } from "./almacen.js";
+import { cargarBotones, colocarBotones, panelBotones, resumenTeclado } from "./botones.js";
 import { Juego } from "./juego.js";
 import { pedir, Rechazado } from "./red.js";
 
@@ -73,13 +74,30 @@ async function tarjeta(l) {
     const boton = h("button.principal", { onclick: () => fichero.click() }, "Elegir mi HeartGold");
     return h("section.panel", {}, titulo, h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, fichero, estado);
   }
-    const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) });
+  const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) }), previa = await leer("previa/" + clave);
   return h("section.panel", {}, titulo,
     h("button.principal.grande", { onclick: () => jugar(l, clave) }, "Jugar"),
-    h("p.suave", {}, "Se guarda sola cada minuto y se copia en el servidor. Puedes seguirla en otro dispositivo con tu misma cuenta."),
-    raton() && h("p.suave", {}, "Teclado: flechas, X = A, Z = B, S = X, A = Y, Q = L, W = R, Intro = Start, Retroceso = Select. La pantalla de abajo va con el ratón. También vale un mando."),
-    h("div.fila", {}, h("button", { disabled: !sav, onclick: async () => { try { if (await exportar(clave, l.nombre, sav)) estado.textContent = "Copia hecha."; } catch (e) { estado.textContent = e.message; } } }, "Guardar una copia"),
-      h("button", { onclick: () => importar.click() }, "Recuperar una copia")), importar, estado);
+    h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto."),
+    raton() && h("p.suave", {}, "Teclado: ", resumenTeclado(), " La pantalla de abajo va con el ratón. También vale un mando."),
+    h("button", { onclick: () => mostrar(cabecera(), panelBotones(h, { cerrar: pantallaLockes })) }, "Configurar botones"),
+    h("details", {}, h("summary", {}, "Copias de seguridad"),
+      h("p.suave", {}, "No hacen falta para jugar: la partida se pasa sola de un dispositivo a otro. Si quieres traer una de fuera, es un archivo .sav. La del lanzador está en su carpeta: ", h("b", {}, `lockes\\${l.id}\\locke.sav`), "."),
+      previa && h("button", { onclick: () => volverAPrevia(clave) }, `Volver a la partida anterior (${cuanto(previa)})`),
+      h("div.fila", {}, h("button", { disabled: !sav, onclick: async () => { try { if (await exportar(clave, l.nombre, sav)) estado.textContent = "Copia hecha."; } catch (e) { estado.textContent = e.message; } } }, "Guardar una copia"),
+        h("button", { onclick: () => importar.click() }, "Traer un .sav"))), importar, estado);
+}
+
+const cuanto = x => x ? [x.momento || x.t ? new Date(x.t || x.momento * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "", x.tiempo >= 0 ? horas(x.tiempo) + " de juego" : ""].filter(Boolean).join(", ") : "partida nueva";
+const horas = s => `${Math.floor(s / 3600)} h ${Math.floor(s / 60) % 60} min`;
+
+/** Cambia la partida actual por la que se apartó al elegir sola la buena. La actual pasa a ser la anterior. */
+async function volverAPrevia(clave) {
+  const [p, sav, punto, sync] = await Promise.all(["previa/", "sav/", "punto/", "sync/"].map(k => leer(k + clave)));
+  await (p.sav ? poner("sav/" + clave, p.sav) : borrar("sav/" + clave));
+  await (p.punto ? poner("punto/" + clave, p.punto) : borrar("punto/" + clave));
+  await poner("previa/" + clave, { sav, punto, t: sync?.t, tiempo: sync?.tiempo });
+  await poner("sync/" + clave, { base: 0, ...sync, sucio: true, elegida: true, t: Date.now(), tiempo: p.tiempo });
+  await pantallaLockes();
 }
 
 function preparar(l, clave, fichero, estado, boton) {
@@ -111,7 +129,7 @@ async function recuperar(clave, fichero, habia, estado) {
   const poner_ = async () => {
     await poner("sav/" + clave, await fichero.slice(0, SAV).arrayBuffer());
     await borrar("punto/" + clave);
-    await poner("sync/" + clave, { base: 0, ...await leer("sync/" + clave), sucio: true, t: Date.now(), tiempo: undefined });
+    await poner("sync/" + clave, { base: 0, ...await leer("sync/" + clave), sucio: true, elegida: true, t: Date.now(), tiempo: undefined });
     await pantallaLockes();
   };
   if (!habia) return poner_();
@@ -123,7 +141,8 @@ function jugar(l, clave) {
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
   const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), aviso = h("p.aviso", { role: "status", hidden: true });
   const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto);
-  const zona = h("div.mandos", {}, tecla("L", "l"), menu, tecla("R", "r"),
+  const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
+  const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido), tecla("R", "r"),
     h("div.cruceta", {}, ["arr", "izq", "der", "aba"].map(d => h("span." + d, { "data-dir": d }))),
     h("div.centro", {}, tecla("Select", "select"), tecla("Start", "start")),
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
@@ -141,28 +160,32 @@ function jugar(l, clave) {
     const nota = h("p.suave", { role: "status" }, texto);
     capa.replaceChildren(h("section.panel", {}, h("h2", {}, titulo),
       h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando"),
-      h("button", { onclick: async () => { try { if (await exportar(clave, l.nombre, j.sav())) nota.textContent = "Copia hecha."; } catch (e) { nota.textContent = e.message; } } }, "Guardar una copia de la partida"),
-      h("small", {}, "El juego se guarda solo cada minuto. La copia es para melonDS y lleva lo último que guardaste dentro del juego."),
+      h("button", { onclick: botones }, "Configurar botones"),
+      h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
       h("button", { onclick: async ev => { ev.target.disabled = true; ev.target.textContent = "Guardando y enviando…"; await j.salir(); location.reload(); } }, "Salir"),
       nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
     capa.hidden = false;
   };
+  const botones = () => {
+    const vuelve = () => { j.mandos.configurar(); capa.hidden = false; pausa("Pausa"); };
+    capa.replaceChildren(panelBotones(h, { cerrar: vuelve, colocar: getComputedStyle(zona.querySelector(".cruceta")).display !== "none" && (() => { capa.hidden = true; capa.parentNode.append(colocarBotones(h, zona, vuelve)); }) }));
+  };
   const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: () => location.reload() }, "Volver"))); capa.hidden = false; };
-  const cuanto = x => x ? [x.momento || x.t ? new Date(x.t || x.momento * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "", x.tiempo >= 0 ? `${Math.floor(x.tiempo / 3600)} h ${Math.floor(x.tiempo / 60) % 60} min de juego` : ""].filter(Boolean).join(", ") : "partida nueva";
-  /** Devuelve "local", "bajar" o null si no quiere seguir. */
-  const pregunta = ({ que, sin_guardar, local, remoto, otro }) => new Promise(si => {
+  /** Lo único que no se puede resolver solo. Devuelve true si quiere seguir de todas formas. */
+  const pregunta = ({ jugado, remoto, otro }) => new Promise(si => {
     const antes = capa.firstChild, elige = x => () => { capa.replaceChildren(antes); si(x); };
-    capa.replaceChildren(h("section.panel", {},
-      que === "preguntar" ? [h("h2", {}, "¿Con qué partida sigues?"), h("p", {}, "Has jugado en dos sitios sin que se sincronizaran. La que no elijas se pierde."),
-        h("button", { onclick: elige("local") }, "La de este dispositivo", h("br"), h("small", {}, cuanto(local))), h("button", { onclick: elige("bajar") }, "La del servidor", h("br"), h("small", {}, cuanto(remoto)))]
+    capa.replaceChildren(h("section.panel", {}, jugado
+      ? [h("h2", {}, "Tu partida está en el ordenador"), h("p", {}, `Ya llevas ${horas(jugado)} en este locke con el lanzador, pero esa partida aún no se ha subido.`),
+        h("p", {}, "Descarga el lanzador nuevo desde la web y ábrelo en ese ordenador: la sube solo, sin pulsar Jugar. Después vuelve aquí."), h("button", { onclick: elige(true) }, "Empezar de cero")]
       : [h("h2", {}, "Lo último está en melonDS"), h("p", {}, `Jugaste en el ordenador (${cuanto(otro)}) y cerraste sin guardar dentro del juego. El autoguardado de melonDS no se puede abrir aquí.`),
-        h("p", {}, "Ábrela con el lanzador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: ", cuanto(remoto), "."), h("button", { onclick: elige("bajar") }, "Seguir desde lo último guardado")],
-      h("button.principal", { onclick: elige(null) }, "Volver")));
+        h("p", {}, "Ábrela con el lanzador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: ", cuanto(remoto), "."), h("button", { onclick: elige(true) }, "Seguir desde lo último guardado")],
+      h("button.principal", { onclick: elige(false) }, "Volver")));
   });
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta });
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); } });
   vista.replaceChildren(h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa));
   document.body.classList.add("jugando");
+  j.mandos.configurar();                               // ahora que ya están en la página se pueden colocar
   const abrir = async () => {
     const e = capa.querySelector("p");
     try { if (!await j.abrir(t => e.textContent = t)) return location.reload(); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
@@ -177,6 +200,7 @@ function jugar(l, clave) {
 }
 
 async function inicio() {
+  await cargarBotones();
   try { sesion = await leer("sesion"); } catch (e) { return mostrar(cabecera(), h("section.panel", {}, h("p.error", {}, e.message))); }
   sesion ? pantallaLockes() : pantallaEntrar();
 }

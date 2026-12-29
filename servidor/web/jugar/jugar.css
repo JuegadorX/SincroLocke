@@ -22,7 +22,10 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .tecla { display: grid; place-items: center; background: #2b2f4a; border: 1px solid #454a6d; color: #f0ead9; font-weight: 700; border-radius: 99px; }
 .tecla.pulsado, .cruceta .pulsado { background: var(--oro); color: #23263a; }
 .l { grid-area: l; width: 104px; } .r { grid-area: r; width: 104px; justify-self: end; }
-.menu { grid-area: menu; position: relative; width: 56px; padding: 0; background: none; border-color: transparent; font-size: 1.3rem; color: var(--suave); }
+.medio { grid-area: menu; display: flex; gap: 4px; position: relative; z-index: 1; }     /* encima aunque el jugador coloque otro botón ahí */
+.medio .rapido { width: 48px; padding: 0; background: none; border-color: transparent; font-weight: 700; color: var(--suave); }
+.medio .rapido.activo { background: var(--oro); color: #23263a; }
+.menu { position: relative; width: 48px; padding: 0; background: none; border-color: transparent; font-size: 1.3rem; color: var(--suave); }
 .menu .punto { position: absolute; top: 8px; right: 4px; margin: 0; width: 9px; height: 9px; }
 .punto.bien { background: var(--bien); } .punto.regular { background: var(--regular); } .punto.mal { background: var(--mal); }
 .cruceta { grid-area: cruz; align-self: center; width: 150px; height: 150px; display: grid; grid-template: ". arr ." 1fr "izq medio der" 1fr ". aba ." 1fr / 1fr 1fr 1fr; }
@@ -37,9 +40,18 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .aviso { position: absolute; top: calc(var(--ar) + 8px); left: 12px; right: 12px; margin: auto; max-width: 30rem; background: var(--mal-fondo); color: var(--tinta); border-radius: 10px; padding: .6rem .8rem; font-size: .9rem; pointer-events: none; }
 .capa { position: absolute; inset: 0; background: #0d0e16d9; display: grid; place-items: center; padding: calc(var(--ar) + 12px) 16px calc(var(--ab) + 12px); overflow-y: auto; touch-action: auto; }
 .capa .panel { width: min(24rem, 100%); }
+.asignar { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 6px 8px; align-items: center; }
+.asignar button { padding: .3rem .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asignar .esperando { border-color: var(--oro); color: var(--oro); }
+details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; color: var(--suave); margin: 0; }
+.colocando > * { outline: 2px dashed var(--suave); outline-offset: 4px; border-radius: 12px; }
+.colocando > .medio { visibility: hidden; }
+.colocando > .elegido { outline-color: var(--oro); }
+.barra { position: absolute; top: calc(var(--ar) + 10px); left: 12px; right: 12px; margin: auto; max-width: 24rem; padding: .8rem 1rem; z-index: 2; }
+.barra p { margin: 0; } .barra input { width: 100%; padding: 0; accent-color: var(--oro); }
 @media (hover: hover) and (pointer: fine) {           /* con ratón y teclado sobran los botones */
   .consola { --mandos: 56px; }
-  .mandos > :not(.menu) { display: none; }
+  .mandos > :not(.medio) { display: none; }
   .mandos { flex: none; margin: 0 auto; }
 }
 @media (orientation: landscape) and (hover: hover) and (pointer: fine) {

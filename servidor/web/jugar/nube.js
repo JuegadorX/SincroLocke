@@ -8,7 +8,29 @@ export function decidir({ hay, base, sucio }, { version, partidas }, propio) {
   if (!Object.keys(partidas).length || (hay && version === base)) return { que: "local" };
   const t = x => partidas[x]?.tiempo ?? null, a = t(propio === "web" ? "melonds" : "web"), b = t("sav");
   const casi = punto <= sav && a !== null && b !== null && a - b <= 30;   // cerró nada más guardar: no hay nada que perder
-  return { que: hay && sucio ? "preguntar" : "bajar", punto: punto > sav, sin_guardar: otro > Math.max(sav, punto) && !casi };
+  return { que: hay && sucio ? "conflicto" : "bajar", punto: punto > sav, sin_guardar: otro > Math.max(sav, punto) && !casi };
+}
+
+const crc = d => { let c = 0xFFFF; for (const b of d) { c ^= b << 8; for (let i = 8; i--;) c = (c & 0x8000 ? c << 1 ^ 0x1021 : c << 1) & 0xFFFF; } return c; };
+/** { id: entrenador, tiempo: segundos } de lo último guardado dentro del juego, o nulos. Igual que leer_partida() en cliente/nube.py. */
+export function leerPartida(d) {
+  let mejor = { n: -1, id: null, tiempo: null };
+  for (const o of [0, 0x40000]) {
+    if (!d || d.length < o + 0xF628) continue;
+    const v = new DataView(d.buffer, d.byteOffset + o, 0xF628), n = v.getUint32(0xF618, true);
+    if (n > mejor.n && v.getUint32(0xF61C, true) === 0xF628 && v.getUint32(0xF620, true) === 0x20060623 && crc(d.subarray(o, o + 0xF618)) === v.getUint16(0xF626, true))
+      mejor = { n, id: v.getUint32(0x74, true), tiempo: v.getUint16(0x86, true) * 3600 + v.getUint8(0x88) * 60 + v.getUint8(0x89) };
+  }
+  return { id: mejor.id, tiempo: mejor.tiempo };
+}
+
+const VENTAJA = 1800;
+/** Se ha jugado en dos sitios sin sincronizar: ¿sigue la de aquí? Igual que gana_local() en cliente/nube.py, que lo explica. */
+export function ganaLocal(l, r) {
+  const a = l.tiempo || 0, b = r.tiempo || 0;
+  if (l.id === null && r.id !== null) return a > b + VENTAJA;
+  if (l.id !== null && (r.id === null || (l.nunca && l.id !== r.id))) return a + VENTAJA >= b;
+  return l.t >= r.t;
 }
 
 export const gzip = async (d, F = CompressionStream) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new F("gzip"))).arrayBuffer());
@@ -53,6 +75,7 @@ export class Nube {
       try {
         while (this.espera.size && !this.cortada) {
           const tipo = this.espera.has("sav") ? "sav" : "web", x = this.espera.get(tipo);
+          if (tipo === "sav") x.tiempo = leerPartida(x.datos).tiempo ?? undefined;
           const { version } = await pedir(`${this.ruta}/${tipo}`, { token: this.token, cuerpo: x.datos, cabeceras: { "X-Turno": this.turno, ...(x.tiempo >= 0 ? { "X-Tiempo": String(x.tiempo) } : {}) } });
           if (this.espera.get(tipo) === x) this.espera.delete(tipo);
           await this.apunta({ base: version, sucio: this.espera.size > 0 });

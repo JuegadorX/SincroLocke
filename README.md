@@ -27,11 +27,13 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 
 1. Abre `/jugar/` en la web del grupo. En el iPhone, hazlo con Safari y pulsa **Compartir → Añadir a pantalla de inicio**; sin ese paso, iOS puede borrar la partida del móvil.
 2. Entra con tu cuenta y elige tu HeartGold original en `.nds`. El archivo no sale de tu dispositivo.
-3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando.
+3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando. En **Configurar botones** se cambian las teclas y los botones del mando, y en el móvil se colocan y agrandan los de la pantalla. El botón **×1** acelera el juego a ×2 y ×3, hasta donde llegue el dispositivo.
 
 ### Autoguardado y cambio de dispositivo
 
-El juego se guarda solo cada minuto, aunque no guardes dentro del juego. La copia del servidor se renueva cada tres minutos, al guardar dentro del juego y al cerrar. Si abres la partida en otro dispositivo con tu cuenta, sigue por donde ibas, y la que quede abierta en el anterior deja de enviarse.
+El juego se guarda solo cada minuto, aunque no guardes dentro del juego. La copia del servidor se renueva cada tres minutos, al guardar dentro del juego y al cerrar. Al abrir el lanzador también se suben las partidas que solo estén en ese ordenador. Si abres la partida en otro dispositivo con tu cuenta, sigue por donde ibas, y la que quede abierta en el anterior deja de enviarse.
+
+Si has jugado en dos sitios sin conexión, sigue la partida más reciente. Una recién empezada no sustituye a otra con progreso. La descartada se conserva: en el navegador, en **Copias de seguridad**; en el lanzador, junto a `locke.sav` con otro nombre.
 
 Los autoguardados de melonDS y los del navegador no son compatibles entre sí. **Para pasar de uno a otro, guarda antes desde el menú del juego.** Si se te olvida, te avisa y puedes volver atrás a guardar.
 

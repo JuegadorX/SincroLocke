@@ -1,5 +1,5 @@
 """Lo que hace el lanzador por dentro: guardar ajustes, preparar la ROM, vigilar la partida y enviarla."""
-import ctypes as C, json, os, subprocess, sys, threading, time
+import ctypes as C, glob, json, os, subprocess, sys, threading, time
 from ctypes import wintypes as W
 
 from . import parche, rom
@@ -53,9 +53,50 @@ def escribir(ruta, d):
     os.replace(ruta + ".tmp", ruta)
 
 
+CARPETA = [None]
+
+
 def carpeta_lockes():
-    base = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base, "lockes")
+    return CARPETA[0] or os.path.join(_junto_al_exe(), "lockes")
+
+
+def _junto_al_exe():
+    return os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__)))
+
+
+def _sitios(a):
+    casa = os.path.expanduser("~")
+    s = [_junto_al_exe(), *(os.path.dirname(a[k]) for k in ("melonds", "original") if a.get(k)), *(os.path.join(casa, x) for x in ("Downloads", "Desktop", "OneDrive/Desktop"))]
+    return list(dict.fromkeys(os.path.normpath(x) for x in s if os.path.isdir(x)))
+
+
+def buscar_carpeta(a):
+    """Dónde están las partidas, aunque se haya cambiado de sitio el lanzador: la carpeta de siempre o la que tenga la partida más reciente."""
+    if a.get("lockes") and os.path.isdir(a["lockes"]):
+        CARPETA[0] = a["lockes"]
+        return
+    mejor = (0, os.path.join(_junto_al_exe(), "lockes"))
+    for s in _sitios(a):
+        for f in glob.glob(os.path.join(glob.escape(s), "lockes", "*", "locke.sav")):
+            mejor = max(mejor, (os.stat(f).st_mtime, os.path.dirname(os.path.dirname(f))))
+    CARPETA[0] = a["lockes"] = mejor[1]
+
+
+def buscar_archivos(a, base_sha):
+    """Encuentra melonDS y la ROM original cerca del lanzador, para no tener que elegirlos."""
+    r, dentro = {}, []
+    for s in _sitios(a):
+        for p in ("*", "*/*", "*/*/*") if s == _sitios(a)[0] else ("*", "*/*"):
+            dentro += [f for f in glob.glob(os.path.join(glob.escape(s), p)) if f.lower().endswith((".nds", ".exe"))][:500]
+    if not os.path.isfile(a.get("melonds") or ""):
+        m = next((f for f in dentro if os.path.basename(f).lower() == "melonds.exe"), None)
+        r.update(melonds=m) if m else None
+    if not os.path.isfile(a.get("original") or ""):
+        for f in dict.fromkeys(dentro):
+            if f.lower().endswith(".nds") and os.path.basename(f) != "locke.nds" and os.path.getsize(f) <= parche.MAX and huella(leer(f)) == base_sha:
+                r["original"] = f
+                break
+    return r
 
 
 def preparar_rom(srv, locke, original):
@@ -76,13 +117,34 @@ def preparar_rom(srv, locke, original):
     return destino
 
 
-def preparar_partida(srv, locke, melonds, ruta_rom):
-    """Coge el turno en el servidor y mira con qué partida toca seguir. Devuelve (nube, decisión)."""
+UNA_A_UNA = threading.Lock()
+
+
+def preparar_partida(srv, locke, melonds, ruta_rom, usuario):
+    """Coge el turno en el servidor y decide con qué partida se sigue. Devuelve (nube, decisión)."""
     con_sav, con_estado = carpetas(melonds)
-    n = Nube(srv, locke, ruta_rom, escribir, con_estado)
+    n = Nube(srv, locke, ruta_rom, escribir, con_estado, usuario)
     n.con_sav = con_sav
-    d = n.abrir()
+    with UNA_A_UNA:
+        d = n.abrir()
     return n, d if con_sav else dict(que="local")
+
+
+def subir_partidas(srv, lockes, melonds, usuario):
+    """Al abrir el lanzador: lo que se jugó aquí y no está en el servidor se sube solo. Devuelve los nombres de los lockes subidos."""
+    con_sav, con_estado = carpetas(melonds) if melonds else (True, True)
+    subidas = []
+    for l in lockes if con_sav else ():
+        ruta = os.path.join(carpeta_lockes(), str(int(l["id"])), "locke.nds")
+        n = Nube(srv, l, ruta, escribir, con_estado, usuario)
+        if not l["final_sha"] or not os.path.exists(n.sav):
+            continue
+        with UNA_A_UNA:
+            n.mirar_local()
+            # si la ROM no es la de esta cuenta, la partida tampoco
+            if n.local["sucio"] and huella(leer(ruta)) == l["final_sha"] and n.subir_pendiente():
+                subidas.append(l["nombre"])
+    return subidas
 
 
 def trucos_activos(melonds):
@@ -225,9 +287,7 @@ class Sesion(threading.Thread):
         """En su propio hilo: subir unos megas no puede frenar la vigilancia."""
         self.t_copia, espera = time.monotonic() - CADA_SUBIDA + 20, 0
         if self.nube.con_sav and self.nube.local["sucio"]:     # quedó algo sin subir, o es la primera vez
-            t = self.nube.local.get("tiempo")
-            self.nube.poner("sav", t)
-            self.nube.poner("melonds", t)
+            self.nube.poner_todo()
         while not self.acabado and not self.nube.cortada:
             time.sleep(1)
             if self.nube.espera and time.monotonic() - self.t_copia > CADA_SUBIDA + espera:

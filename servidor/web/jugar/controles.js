@@ -1,15 +1,16 @@
+import { ajustes, aplicarSitio } from "./botones.js";
+
 // Botones en pantalla, táctil de la consola, mando y teclado. Bits como en emulador/puente.cpp
 const BIT = { A: 1, B: 2, Select: 4, Start: 8, der: 16, izq: 32, arr: 64, aba: 128, R: 256, L: 512, X: 1024, Y: 2048 };
-const TECLADO = { KeyX: BIT.A, KeyZ: BIT.B, KeyS: BIT.X, KeyA: BIT.Y, KeyQ: BIT.L, KeyW: BIT.R, Enter: BIT.Start, ShiftRight: BIT.Select, Backspace: BIT.Select,
-  ArrowRight: BIT.der, ArrowLeft: BIT.izq, ArrowUp: BIT.arr, ArrowDown: BIT.aba };
-const MANDO = [BIT.B, BIT.A, BIT.Y, BIT.X, BIT.L, BIT.R, 0, 0, BIT.Select, BIT.Start, 0, 0, BIT.arr, BIT.aba, BIT.izq, BIT.der];
 const MINIMO = 3;                                     // cuadros que dura como poco una pulsación: un toque rápido no se pierde
 
 export class Controles {
   /** `zona`: donde están los botones ([data-tecla] y .cruceta). `tactil`: el lienzo de la pantalla de abajo. */
-  constructor(zona, tactil) {
-    this.zona = zona; this.dedos = new Map(); this.teclas = 0; this.colas = new Map(); this.lapiz = null; this.ultimo = null;
+  constructor(zona, tactil, acelera) {
+    this.zona = zona; this.acelera = acelera; this.dedos = new Map(); this.teclas = 0; this.colas = new Map(); this.lapiz = null; this.ultimo = null;
     const s = this.corte = new AbortController(), o = { signal: s.signal, passive: false };
+    this.configurar();
+    addEventListener("resize", () => aplicarSitio(zona), o);
     zona.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; e.preventDefault(); this.dedo(e, true); }, o);
     addEventListener("pointermove", e => { if (this.dedos.has(e.pointerId)) this.dedo(e); else if (this.lapiz?.id === e.pointerId) this.punto(e, tactil); }, o);
     for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => {
@@ -17,8 +18,18 @@ export class Controles {
       if (this.lapiz?.id === e.pointerId) this.lapiz = null;
     }, o);
     tactil.addEventListener("pointerdown", e => { e.preventDefault(); if (!this.lapiz) { this.lapiz = { id: e.pointerId }; this.punto(e, tactil); } }, o);
-    addEventListener("keydown", e => { const b = TECLADO[e.code]; if (b && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.teclas |= b; this.alargar(b); } }, o);
-    addEventListener("keyup", e => { this.teclas &= ~(TECLADO[e.code] || 0); }, o);
+    addEventListener("keydown", e => { if (e.code === ajustes.teclas.rapido?.[0] && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) acelera(); return; }
+      const b = this.teclado[e.code]; if (b && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.teclas |= b; this.alargar(b); } }, o);
+    addEventListener("keyup", e => { this.teclas &= ~(this.teclado[e.code] || 0); }, o);
+  }
+
+  /** Lee los ajustes del jugador. Hay que llamarla cada vez que cambian. */
+  configurar() {
+    const t = Object.entries(ajustes.teclas), m = Object.entries(ajustes.mando);
+    this.teclado = Object.fromEntries(t.filter(([b, v]) => v && BIT[b]).map(([b, [c]]) => [c, BIT[b]]));
+    this.mando = Object.fromEntries(m.filter(([b, v]) => v !== null && BIT[b]).map(([b, i]) => [i, BIT[b]]));
+    this.teclas = 0;
+    aplicarSitio(this.zona);
   }
 
   punto(e, tactil) {
@@ -66,12 +77,16 @@ export class Controles {
     let t = this.teclas;
     for (const d of this.dedos.values()) t |= d.b;
     for (const [b, n] of this.colas) { t |= b; if (n > 1) this.colas.set(b, n - 1); else this.colas.delete(b); }
-    for (const m of navigator.getGamepads?.() || []) {
+    const mandos = [...navigator.getGamepads?.() || []];
+    for (const m of mandos) {
       if (!m) continue;
-      m.buttons.forEach((b, i) => { if (b.pressed) t |= MANDO[i] || 0; });
+      m.buttons.forEach((b, i) => { if (b.pressed) t |= this.mando[i] || 0; });
       const [x = 0, y = 0] = m.axes;
       if (Math.max(Math.abs(x), Math.abs(y)) > .5) t |= Math.abs(x) > Math.abs(y) ? (x > 0 ? BIT.der : BIT.izq) : (y > 0 ? BIT.aba : BIT.arr);
     }
+    const r = mandos.some(m => m?.buttons[ajustes.mando.rapido]?.pressed);
+    if (r && !this.antesRapido) this.acelera();
+    this.antesRapido = r;
     if ((t & 48) === 48) t &= ~48;                    // la cruceta de la consola no puede ir a dos lados opuestos
     if ((t & 192) === 192) t &= ~192;
     const u = this.ultimo, toca = !!(this.lapiz || u?.n > 0);

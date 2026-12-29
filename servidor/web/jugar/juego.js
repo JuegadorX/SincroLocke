@@ -3,7 +3,7 @@ import { borrar, cargarRom, leer, poner } from "./almacen.js";
 import { Controles } from "./controles.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
-import { decidir, desempaquetar, empaquetar, gunzip, gzip, Nube } from "./nube.js";
+import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
 const CADA_PUNTO = 60000, CADA_SUBIDA = 170000;        // autoguardado en el dispositivo y copia en el servidor (unos 2 MB)
@@ -11,11 +11,11 @@ const VERSION = 1;                                    // súbela si cambia el em
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta }) {
-    Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100 });
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar }) {
+    Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
-    this.mandos = new Controles(zona, lienzos[1]);
+    this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
     this.envio = new Envio({ id: locke.id, clave, token, avisa, corta: cortar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
@@ -53,15 +53,25 @@ export class Juego {
   /** Deja en el dispositivo la partida con la que se va a jugar. Devuelve false si el jugador prefiere no seguir. */
   async elegirPartida(avisa) {
     const k = this.clave, [sav, punto] = [await leer("sav/" + k), await leer("punto/" + k)];
-    const r = await this.nube.abrir(!!(sav || punto)), d = decidir(r.local, r, "web");
+    const hay = !!(sav || punto), r = await this.nube.abrir(hay), d = decidir(r.local, r, "web"), P = Object.values(r.partidas);
     this.envio.turno = r.turno;
-    if (d.que === "preguntar" || d.sin_guardar) {
-      const q = await this.pregunta({ ...d, local: r.local, remoto: r.partidas[d.punto ? "web" : "sav"], otro: r.partidas.melonds });
-      if (!q) return false;
-      if (q === "local") { await this.nube.apunta({ base: r.version, sucio: true }); return true; }
+    if (r.local.elegida) { await this.nube.apunta({ base: r.version, sucio: true, elegida: false }); return true; }      // la ha recuperado a mano
+    if (!hay && !P.length && r.jugado > 60 && !await this.pregunta({ jugado: r.jugado })) return false;
+    let s = null;
+    if (d.que === "conflicto") {
+      s = r.partidas.sav ? await this.nube.baja("sav") : null;
+      const aqui = leerPartida(sav && new Uint8Array(sav)), alli = { id: leerPartida(s).id, tiempo: Math.max(...P.map(x => x.tiempo || 0)), t: Math.max(...P.map(x => x.momento)) * 1000 };
+      if (ganaLocal({ id: aqui.id, tiempo: Math.max(aqui.tiempo || 0, punto?.tiempo || 0), nunca: !r.local.base, t: r.local.t || 0 }, alli)) {
+        if (s && alli.id !== aqui.id) await poner("previa/" + k, { sav: s.buffer, t: alli.t, tiempo: alli.tiempo });
+        await this.nube.apunta({ base: r.version, sucio: true });
+        return true;
+      }
     } else if (d.que === "local") return true;
+    if (d.sin_guardar && !await this.pregunta({ remoto: r.partidas[d.punto ? "web" : "sav"], otro: r.partidas.melonds })) return false;
     avisa("Descargando tu partida…");
-    const s = r.partidas.sav && await this.nube.baja("sav");
+    s ||= r.partidas.sav ? await this.nube.baja("sav") : null;
+    if (hay && (d.que === "conflicto" || leerPartida(s).id !== leerPartida(sav && new Uint8Array(sav)).id))      // la que había aquí se puede recuperar
+      await poner("previa/" + k, { sav, punto, t: r.local.t, tiempo: r.local.tiempo });
     let p = d.punto ? desempaquetar(await this.nube.baja("web")) : null;
     if (p && (p.sha !== this.sha || p.version !== VERSION)) p = null;
     await (s ? poner("sav/" + k, s.buffer) : borrar("sav/" + k));
@@ -153,6 +163,14 @@ export class Juego {
     this.rueda = requestAnimationFrame(t => this.vuelta(t));
   }
 
+  /** ×1 → ×2 → ×3 → ×1 */
+  acelerar() {
+    if (!this.marcha) return;
+    this.veces = this.veces % 3 + 1; this.debe = 0; this.sobra = 0;
+    this.medida = [performance.now(), this.n]; this.velocidad = 100 * this.veces;
+    this.alAcelerar(this.veces);
+  }
+
   parar() {
     if (!this.marcha) return;
     this.marcha = false;
@@ -195,13 +213,21 @@ export class Juego {
     this.rueda = requestAnimationFrame(t => this.vuelta(t));
     ahora = performance.now();
     // El sonido manda: si la cola se vacía se corre un pelín más, y si se llena, menos
-    const ajuste = this.audio?.state === "running" && this.cola ? Math.max(-.01, Math.min(.01, (this.nivel - 1) * .02)) : 0, paso = PASO * (1 + ajuste);
-    this.debe += Math.min(ahora - this.antes, 250); this.antes = ahora;
+    const ajuste = this.veces === 1 && this.audio?.state === "running" && this.cola ? Math.max(-.01, Math.min(.01, (this.nivel - 1) * .02)) : 0, paso = PASO * (1 + ajuste);
+    this.debe += Math.min(ahora - this.antes, 250) * this.veces; this.antes = ahora;
     let n = Math.floor(this.debe / paso);
     if (!n) return;
     this.debe -= n * paso;
-    if (n > 4) { n = 4; this.debe = 0; }              // si el teléfono no llega, se ralentiza en vez de ahogarse
-    try { while (n--) this.cuadro(!n); } catch (e) { return this.romper(e); }
+    if (n > 4 * this.veces) { n = 4 * this.veces; this.debe = 0; }     // si el teléfono no llega, se ralentiza en vez de ahogarse
+    try {
+      while (n--) {
+        // acelerando, lo que no quepa en un cuadro de pantalla se deja: va tan rápido como pueda el dispositivo, sin tirones
+        const t = performance.now(), justo = this.veces > 1 && t - ahora + (this.cuesta || 0) * 2 > 15;
+        this.cuadro(!n || justo);
+        this.cuesta = (this.cuesta || 0) * .9 + (performance.now() - t) * .1;
+        if (justo) { if (n) this.debe = 0; break; }
+      }
+    } catch (e) { return this.romper(e); }
     if (ahora - this.medida[0] > 2000) { this.velocidad = Math.round((this.n - this.medida[1]) / (ahora - this.medida[0]) * PASO * 100); this.medida = [ahora, this.n]; }
   }
 
@@ -211,7 +237,7 @@ export class Juego {
     M._cuadro(dibujar ? 1 : 0, ...this.mandos.leer());
     const k = M._muestras();
     if (k && this.cola && this.audio.state === "running") {
-      const s = new Int16Array(M.HEAPU8.buffer, M._memoria_sonido(), k * 2).slice();
+      const s = this.sonido(new Int16Array(M.HEAPU8.buffer, M._memoria_sonido(), k * 2));
       this.cola.port.postMessage(s, [s.buffer]);
     }
     if (dibujar) {
@@ -220,6 +246,16 @@ export class Juego {
     }
     if (++this.n % 3 === 0) this.vigilar();
     if (this.n % 30 === 0) { this.mirarSav(); if (performance.now() - this.tPunto > CADA_PUNTO) this.autoguardar(); }
+  }
+
+  /** Acelerando sobran muestras: se cogen salteadas, según la velocidad real, para que el sonido no se corte ni se retrase. */
+  sonido(s) {
+    if (this.veces === 1) return s.slice();
+    const paso = Math.max(1, this.velocidad / 100 * (1 + Math.max(-.1, Math.min(.1, (this.nivel - 1) * .1)))), k = s.length / 2, r = [];
+    let i = this.sobra || 0;
+    for (; i < k; i += paso) { const j = Math.floor(i) * 2; r.push(s[j], s[j + 1]); }
+    this.sobra = i - k;
+    return Int16Array.from(r);
   }
 
   vigilar() {
