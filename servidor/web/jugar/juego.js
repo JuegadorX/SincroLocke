@@ -1,0 +1,243 @@
+// Una partida en marcha: emulador, pantallas, sonido, guardado y vigilancia.
+import { borrar, cargarRom, leer, poner } from "./almacen.js";
+import { Controles } from "./controles.js";
+import { Envio } from "./envio.js";
+import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
+import { decidir, desempaquetar, empaquetar, gunzip, gzip, Nube } from "./nube.js";
+
+const PASO = 1000 / 59.8261, SAV = 524288;
+const CADA_PUNTO = 60000, CADA_SUBIDA = 170000;        // autoguardado en el dispositivo y copia en el servidor (unos 2 MB)
+const VERSION = 1;                                    // súbela si cambia el emulador: los puntos guardados con otro no sirven
+
+export class Juego {
+  /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta }) {
+    Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100 });
+    this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
+    this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
+    this.mandos = new Controles(zona, lienzos[1]);
+    const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
+    this.envio = new Envio({ id: locke.id, clave, token, avisa, corta: cortar });
+    this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
+    try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
+  }
+
+  async abrir(avisa) {
+    const ficha = await leer("rom/" + this.clave);
+    this.sha = ficha.sha;
+    avisa("Buscando tu partida…");
+    if (!await this.elegirPartida(avisa)) return false;
+    avisa("Abriendo el emulador…");
+    const [{ default: DS }] = await Promise.all([import("./emu/ds.js"), this.altavoz()]);
+    const M = this.M = await DS({ print() {}, printErr() {} });
+    const p = M._memoria_rom(ficha.tam);
+    await cargarRom(this.clave, ficha, (t, a) => { M.HEAPU8.set(t, p + a); avisa(`Cargando el juego… ${Math.round((a + t.length) / ficha.tam * 100)} %`); });
+    const sav = await leer("sav/" + this.clave), s = M._memoria_sav();
+    M.HEAPU8.fill(255, s, s + SAV);
+    if (sav) M.HEAPU8.set(new Uint8Array(sav), s);
+    if (M._arrancar(this.audio?.sampleRate || 48000)) throw Error("El emulador no ha podido abrir el juego.");
+    this.curva = curvas(M.HEAPU8.subarray(p, p + ficha.tam));
+    await this.volverAlPunto(ficha.sha);
+    await this.envio.abrir();
+    this.corte = new AbortController();
+    const o = { signal: this.corte.signal };
+    document.addEventListener("visibilitychange", () => { if (document.hidden) this.apartar(); }, o);
+    addEventListener("pagehide", () => this.apartar(), o);
+    this.listo = true; this.tPunto = this.tSubida = performance.now();
+    if (this.nube.local.sucio) this.subirTodo();
+    this.seguir();
+    return true;
+  }
+
+  // --- partida sincronizada ---
+  /** Deja en el dispositivo la partida con la que se va a jugar. Devuelve false si el jugador prefiere no seguir. */
+  async elegirPartida(avisa) {
+    const k = this.clave, [sav, punto] = [await leer("sav/" + k), await leer("punto/" + k)];
+    const r = await this.nube.abrir(!!(sav || punto)), d = decidir(r.local, r, "web");
+    this.envio.turno = r.turno;
+    if (d.que === "preguntar" || d.sin_guardar) {
+      const q = await this.pregunta({ ...d, local: r.local, remoto: r.partidas[d.punto ? "web" : "sav"], otro: r.partidas.melonds });
+      if (!q) return false;
+      if (q === "local") { await this.nube.apunta({ base: r.version, sucio: true }); return true; }
+    } else if (d.que === "local") return true;
+    avisa("Descargando tu partida…");
+    const s = r.partidas.sav && await this.nube.baja("sav");
+    let p = d.punto ? desempaquetar(await this.nube.baja("web")) : null;
+    if (p && (p.sha !== this.sha || p.version !== VERSION)) p = null;
+    await (s ? poner("sav/" + k, s.buffer) : borrar("sav/" + k));
+    await (p ? poner("punto/" + k, { ...p, gz: true, intentos: 0 }) : borrar("punto/" + k));
+    await this.nube.apunta({ base: r.version, sucio: false });
+    return true;
+  }
+
+  async subirTodo() {
+    const [s, p] = [await leer("sav/" + this.clave), await leer("punto/" + this.clave)];
+    if (s) await this.nube.pon("sav", new Uint8Array(s), this.nube.local.tiempo);
+    if (p) await this.nube.pon("web", empaquetar({ ...p, gz: true, datos: p.gz ? p.datos : await gzip(p.datos) }), p.tiempo);
+    return this.nube.subir();
+  }
+
+  async altavoz() {
+    if (!this.audio) return;
+    try {
+      await this.audio.audioWorklet.addModule(new URL("./sonido.js", import.meta.url));
+      this.cola = new AudioWorkletNode(this.audio, "sonido", { numberOfInputs: 0, outputChannelCount: [2] });
+      this.cola.port.onmessage = e => { this.nivel = e.data; };
+      this.cola.connect(this.audio.destination);
+    } catch { this.cola = null; }                     // sin sonido se puede jugar igual
+  }
+
+  // --- autoguardado: seguir donde estaba aunque se cierre sin guardar ---
+  async volverAlPunto(sha) {
+    const k = "punto/" + this.clave, x = await leer(k), M = this.M;
+    if (!x) return;
+    if (x.sha !== sha || x.version !== VERSION || x.intentos >= 2) return borrar(k);
+    await poner(k, { ...x, intentos: x.intentos + 1 });     // si al cargarlo se cierra la app, que no se repita sin fin
+    const datos = x.gz ? await gunzip(x.datos) : x.datos, p = M._estado_memoria(datos.length);
+    M.HEAPU8.set(datos, p);
+    if (!M._estado_cargar()) { await borrar(k); location.reload(); return new Promise(() => {}); }
+    this.memoria = x.memoria;
+    this.M._sav_cambiado();                           // el punto lleva dentro su partida: no es el juego guardando
+    await poner("sav/" + this.clave, this.sav().buffer);
+    setTimeout(() => { if (!this.roto) leer(k).then(y => y && y.t === x.t && poner(k, { ...y, intentos: 0 })); }, 5000);
+  }
+
+  /** Guarda el punto exacto. Con prisa (la app se va), primero sin comprimir, que es inmediato. */
+  async guardarPunto(prisa) {
+    const M = this.M, n = M._estado_guardar();
+    if (!n) return;
+    const p = M._estado_memoria(0), datos = M.HEAPU8.slice(p, p + n), k = "punto/" + this.clave, t = this.tUltimo = Date.now(), tiempo = this.tiempo ?? this.nube.local.tiempo;
+    const ficha = { sha: this.sha, version: VERSION, intentos: 0, t, tiempo, memoria: this.vigilante?.memoria() || this.memoria };
+    this.tPunto = performance.now();
+    if (prisa) await poner(k, { ...ficha, gz: false, datos });
+    const z = await gzip(datos);
+    if (this.tUltimo !== t) return;                   // ya hay otro más nuevo
+    await poner(k, { ...ficha, gz: true, datos: z });
+    await this.nube.pon("web", empaquetar({ ...ficha, gz: true, datos: z }), tiempo);
+  }
+
+  /** El autoguardado de cada minuto. Al servidor va cada pocos minutos, o enseguida si el juego ha guardado. */
+  async autoguardar(ya) {
+    if (this.guardando) return;
+    this.guardando = true;
+    try {
+      await this.guardarPunto();
+      if (ya || performance.now() - this.tSubida > CADA_SUBIDA) { this.tSubida = performance.now(); await this.nube.subir(); }
+    } catch (e) { this.avisa("mal", "No se ha podido guardar en este dispositivo: " + e.message); }
+    finally { this.guardando = false; }
+  }
+
+  // --- partida guardada ---
+  sav() { const p = this.M._memoria_sav(); return this.M.HEAPU8.slice(p, p + SAV); }
+
+  /** El juego escribe a trozos: se guarda cuando lleva medio segundo quieto, o ya mismo si hay prisa. */
+  async mirarSav(prisa) {
+    if (this.M._sav_cambiado()) { this.savPorGuardar = true; if (!prisa) return; }
+    if (!this.savPorGuardar) return;
+    this.savPorGuardar = false;
+    const s = this.sav();
+    try {
+      if (!prisa) await borrar("punto/" + this.clave);   // si se cierra justo ahora, que no vuelva a antes de guardar
+      await poner("sav/" + this.clave, s.slice().buffer);
+      await this.nube.pon("sav", s, this.tiempo ?? this.nube.local.tiempo);
+      if (!prisa) { this.guardando = false; await this.autoguardar(true); }
+    } catch (e) { this.avisa("mal", "No se ha podido guardar en este dispositivo: " + e.message); }
+  }
+
+  // --- marcha ---
+  seguir() {
+    if (this.marcha || !this.listo || this.roto) return;
+    this.marcha = true; this.antes = performance.now(); this.debe = 0; this.nivel = 1; this.n ||= 0; this.medida = [this.antes, 0];
+    this.audio?.resume().catch(() => {});
+    navigator.wakeLock?.request("screen").then(w => { if (this.marcha) this.despierto = w; else w.release(); }, () => {});
+    this.rueda = requestAnimationFrame(t => this.vuelta(t));
+  }
+
+  parar() {
+    if (!this.marcha) return;
+    this.marcha = false;
+    cancelAnimationFrame(this.rueda);
+    this.mandos.soltar();
+    this.cola?.port.postMessage(null);
+    this.despierto?.release().catch(() => {}); this.despierto = null;
+  }
+
+  /** La app deja de verse: iOS puede cerrarla en cualquier momento, así que se guarda todo ahora. */
+  apartar() {
+    if (!this.marcha && !this.sucio) return;          // en pausa y ya guardado
+    if (this.marcha) { this.parar(); this.para(); }
+    this.audio?.suspend().catch(() => {});
+    this.conservar().then(() => this.nube.subir());
+    this.envio.mandar(true).catch(() => {});
+  }
+
+  conservar() {
+    if (this.roto) return Promise.resolve();
+    this.sucio = false;
+    try { return Promise.all([this.mirarSav(true), this.guardarPunto(true), this.envio.guardar()]).catch(() => {}); }
+    catch (e) { this.romper(e); return Promise.resolve(); }
+  }
+
+  async salir() {
+    this.parar();
+    await this.conservar();
+    await Promise.race([Promise.all([this.envio.acabar(), this.nube.subir()]), new Promise(si => setTimeout(si, 15000))]);
+  }
+
+  romper(e) {
+    console.error(e);
+    this.roto = true; this.parar();
+    this.avisa("roto", "El emulador se ha parado. Vuelve a abrir el juego: seguirás desde el último autoguardado.");
+  }
+
+  vuelta(ahora) {
+    if (!this.marcha) return;
+    this.rueda = requestAnimationFrame(t => this.vuelta(t));
+    ahora = performance.now();
+    // El sonido manda: si la cola se vacía se corre un pelín más, y si se llena, menos
+    const ajuste = this.audio?.state === "running" && this.cola ? Math.max(-.01, Math.min(.01, (this.nivel - 1) * .02)) : 0, paso = PASO * (1 + ajuste);
+    this.debe += Math.min(ahora - this.antes, 250); this.antes = ahora;
+    let n = Math.floor(this.debe / paso);
+    if (!n) return;
+    this.debe -= n * paso;
+    if (n > 4) { n = 4; this.debe = 0; }              // si el teléfono no llega, se ralentiza en vez de ahogarse
+    try { while (n--) this.cuadro(!n); } catch (e) { return this.romper(e); }
+    if (ahora - this.medida[0] > 2000) { this.velocidad = Math.round((this.n - this.medida[1]) / (ahora - this.medida[0]) * PASO * 100); this.medida = [ahora, this.n]; }
+  }
+
+  cuadro(dibujar) {
+    const M = this.M;
+    this.sucio = true;
+    M._cuadro(dibujar ? 1 : 0, ...this.mandos.leer());
+    const k = M._muestras();
+    if (k && this.cola && this.audio.state === "running") {
+      const s = new Int16Array(M.HEAPU8.buffer, M._memoria_sonido(), k * 2).slice();
+      this.cola.port.postMessage(s, [s.buffer]);
+    }
+    if (dibujar) {
+      const p = M._memoria_pantalla(), t = 256 * 192 * 4;
+      this.lienzos.forEach((c, i) => { this.imagenes[i].data.set(M.HEAPU8.subarray(p + i * t, p + (i + 1) * t)); c.putImageData(this.imagenes[i], 0, 0); });
+    }
+    if (++this.n % 3 === 0) this.vigilar();
+    if (this.n % 30 === 0) { this.mirarSav(); if (performance.now() - this.tPunto > CADA_PUNTO) this.autoguardar(); }
+  }
+
+  vigilar() {
+    const ram = () => new Uint8Array(this.M.HEAPU8.buffer, this.M._memoria_ram(), TAM);
+    try {
+      if (!this.partida?.viva()) {
+        if (this.n % 60) return;
+        this.partida = null;
+        this.partida = new Partida(ram, this.curva);
+        this.vigilante = new Vigilante(this.partida, this.memoria);
+        this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
+      }
+      const [estado, sucesos] = this.vigilante.mirar();
+      if (!estado) return;
+      this.tiempo = estado.tiempo;
+      let cajas = null;
+      if (this.n - this.tCajas > 120) { cajas = this.partida.cajas(); this.tCajas = this.n; }
+      this.envio.apunta(estado, sucesos, cajas);
+    } catch (e) { if (!(e instanceof Cerrado)) throw e; }
+  }
+}

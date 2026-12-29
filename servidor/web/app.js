@@ -68,10 +68,13 @@ async function pantallaLockes() {
     l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
       h("span.suave", {}, !x.final_sha && !x.roms ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
       : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
-    h("section.panel", {}, h("h2", {}, "Cómo jugar"), h("ol.pasos", {},
-      h("li", {}, "Descarga el ", h("a", { href: "/api/lanzador" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
-      h("li", {}, "Entra en el lanzador con esta misma cuenta. Si te pide la dirección de la web, es ", h("b", {}, location.origin), "."),
-      h("li", {}, "Elige el locke y pulsa «Jugar». Él prepara la ROM y envía tus datos mientras juegas."))),
+    h("section.panel", {}, h("h2", {}, "Cómo jugar"),
+      h("p", {}, h("a.boton", { href: "/jugar/" }, "Jugar en el navegador")),
+      h("p.suave", {}, "Vale para iPhone, Android y ordenador: solo necesitas tu HeartGold original. O juega en Windows con melonDS:"),
+      h("ol.pasos", {},
+        h("li", {}, "Descarga el ", h("a", { href: "/api/lanzador" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
+        h("li", {}, "Entra en el lanzador con esta misma cuenta. Si te pide la dirección de la web, es ", h("b", {}, location.origin), "."),
+        h("li", {}, "Elige el locke y pulsa «Jugar». Él prepara la ROM y envía tus datos mientras juegas."))),
     yo.admin && nuevoLocke(l.filter(x => !x.final_sha && !x.roms)));
 }
 

@@ -1,0 +1,3 @@
+*.patch -text
+*.wasm binary
+servidor/web/jugar/emu/* -text linguist-vendored

@@ -23,6 +23,13 @@ CREATE TABLE IF NOT EXISTS roms(              -- lockes con una ROM distinta por
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER REFERENCES usuarios(id),
   parche TEXT NOT NULL, parche_sha TEXT NOT NULL, base_sha TEXT NOT NULL, final_sha TEXT NOT NULL, final_tam INTEGER NOT NULL, gen INTEGER,
   UNIQUE(locke, final_sha), UNIQUE(locke, usuario));
+CREATE TABLE IF NOT EXISTS partidas(          -- copia de cada partida, para seguirla en otro dispositivo; `version` crece con cada subida
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK(tipo IN('sav','web','melonds')),
+  fichero TEXT NOT NULL, tam INTEGER NOT NULL, version INTEGER NOT NULL, tiempo INTEGER, momento INTEGER NOT NULL,
+  PRIMARY KEY(locke, usuario, tipo));
+CREATE TABLE IF NOT EXISTS turnos(            -- en qué dispositivo está abierta: solo el último que la abre puede escribir
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
+  turno TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(locke, usuario));
 CREATE TABLE IF NOT EXISTS encuentros(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
   uid TEXT NOT NULL, especie INTEGER NOT NULL, nivel INTEGER NOT NULL, shiny INTEGER NOT NULL,
@@ -55,7 +62,8 @@ CREATE TRIGGER IF NOT EXISTS encuentros_no_cambia BEFORE UPDATE OF locke,usuario
 
 class Base:
     def __init__(self, carpeta):
-        os.makedirs(os.path.join(carpeta, "parches"), mode=0o700, exist_ok=True)
+        for x in ("parches", "partidas"):
+            os.makedirs(os.path.join(carpeta, x), mode=0o700, exist_ok=True)
         self.carpeta = carpeta
         self.con = sqlite3.connect(os.path.join(carpeta, "sincrolocke.db"), check_same_thread=False, isolation_level=None)
         self.con.row_factory = sqlite3.Row

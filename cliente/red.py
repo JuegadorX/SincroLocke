@@ -28,14 +28,13 @@ class Servidor:
     def __init__(self, url, token=None):
         self.url, self.token = normalizar(url), token
 
-    def pedir(self, metodo, ruta, datos=None, binario=False):
+    def pedir(self, metodo, ruta, datos=None, binario=False, cuerpo=None, cabeceras=()):
         u = urlsplit(self.url)
-        con = http.client.HTTPSConnection(u.netloc, timeout=20, context=ssl.create_default_context()) if u.scheme == "https" \
+        con = http.client.HTTPSConnection(u.netloc, timeout=60 if cuerpo or binario else 20, context=ssl.create_default_context()) if u.scheme == "https" \
             else http.client.HTTPConnection(u.netloc, timeout=20)
-        cab = {"X-Sincrolocke": "1", "Accept": "*/*"}
+        cab = {"X-Sincrolocke": "1", "Accept": "*/*", **dict(cabeceras)}
         if self.token:
             cab["Authorization"] = "Bearer " + self.token
-        cuerpo = None
         if datos is not None:
             cuerpo, cab["Content-Type"] = json.dumps(datos, ensure_ascii=False).encode(), "application/json"
         try:

@@ -130,11 +130,17 @@ class Partida:
         raise Cerrado()
 
     def _bases(self):
+        dudosas = []
         for b, t in self.mem.regiones():
             d = self.mem.leer(b, t)
             for f in FIRMAS:                                    # copia de la cabecera de la ROM en RAM+0x3FFE00
                 for i in _apariciones(d, f):
-                    yield b + i - 0x3FFE00
+                    base = b + i - 0x3FFE00
+                    if base % 0x1000:                           # la memoria de la consola empieza en página; lo demás suelen ser
+                        dudosas.append(base)                    # estados guardados, que son copias paradas
+                    else:
+                        yield base
+        yield from dudosas
 
     def _buscar_bloques(self):
         r = self.mem.leer(self.base, TAM)
@@ -222,9 +228,15 @@ class Partida:
 class Vigilante:
     """Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo y vuelta atrás."""
 
-    def __init__(self, partida):
-        self.p, self.muertos, self.rival, self.previo, self.pendiente, self.usados = partida, set(), None, None, None, set()
-        self.tiempo = None
+    def __init__(self, partida, memoria=None):
+        m = memoria or {}
+        par = lambda k: tuple(m[k]) if m.get(k) else None
+        self.p, self.rival, self.previo, self.pendiente, self.tiempo = partida, par("rival"), par("previo"), par("pendiente"), m.get("tiempo")
+        self.muertos, self.usados = set(m.get("muertos", ())), set(m.get("usados", ()))
+
+    def memoria(self):
+        """Lo que hay que recordar para seguir en el mismo punto tras un cierre."""
+        return dict(muertos=sorted(self.muertos), usados=sorted(self.usados), rival=self.rival, previo=self.previo, pendiente=self.pendiente, tiempo=self.tiempo)
 
     def mirar(self):
         p, sucesos = self.p, []

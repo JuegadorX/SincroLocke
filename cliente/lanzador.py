@@ -1,8 +1,8 @@
 """Ventana del lanzador: entrar una vez, elegir locke y jugar. Usa los colores de la web en modo oscuro."""
-import ctypes, os, queue, sys, threading, tkinter as tk, webbrowser
+import ctypes, os, queue, sys, threading, time, tkinter as tk, webbrowser
 from tkinter import filedialog, messagebox
 
-from .nucleo import Sesion, cargar_ajustes, guardar_ajustes, preparar_rom
+from .nucleo import Sesion, cargar_ajustes, guardar_ajustes, preparar_partida, preparar_rom
 from .parche import ParcheMalo
 from .red import Rechazado, Servidor, SinRed, normalizar
 
@@ -256,7 +256,7 @@ class Ventana(tk.Tk):
         borde, self.b = self.boton(p, "Jugar", self.jugar, principal=True, grande=True)
         borde.pack(fill="x", pady=(self.px(8), 0))
         self.pie()
-        self.decir("Deja esta ventana abierta mientras juegas.")
+        self.decir("Deja esta ventana abierta mientras juegas. Tu partida se guarda sola cada minuto.")
         self.b.focus_set()
 
     def archivo(self, padre, nombre, clave, tipos):
@@ -292,10 +292,51 @@ class Ventana(tk.Tk):
         self.decir("Preparando la ROM del locke…")
 
         def avisa(t):
-            color = BIEN if t.startswith("En directo") else MAL if t.startswith(("Sin conexión", "El servidor no", "Error")) else SUAVE
+            color = BIEN if t.startswith("En directo") else MAL if t.startswith(("Sin conexión", "El servidor no", "Error", "No se ha podido")) else SUAVE
             self.cola.put(lambda: self.decir(t, color))
-        empieza = lambda ruta: Sesion(self.srv, l, m, ruta, avisa, lambda: self.cola.put(lambda: self.ocupar(False))).start()
-        self.fondo(lambda: preparar_rom(self.srv, l, o), empieza, lambda: self.ocupar(False))
+        def preparar():
+            ruta = preparar_rom(self.srv, l, o)
+            return ruta, *preparar_partida(self.srv, l, m, ruta)
+
+        def seguir(ruta, nube, d, cual):
+            self.decir("Preparando tu partida…")
+            self.fondo(lambda: nube.quedarse(d, cual), lambda _: Sesion(self.srv, l, m, ruta, nube, avisa, lambda: self.cola.put(lambda: self.ocupar(False))).start(),
+                       lambda: self.ocupar(False))
+
+        def listo(r):
+            if r[2]["que"] == "preguntar" or r[2].get("sin_guardar"):
+                self.preguntar(*r, seguir)
+            else:
+                seguir(*r, r[2]["que"])
+        self.fondo(preparar, listo, lambda: self.ocupar(False))
+
+    def preguntar(self, ruta, nube, d, seguir):
+        """Se ha jugado en otro sitio y no se puede saber solo con qué partida seguir."""
+        def cuanto(x):
+            if not x:
+                return "partida nueva"
+            t = x.get("momento") or (x.get("t") or 0) / 1000
+            return ", ".join(p for p in (time.strftime("%d/%m a las %H:%M", time.localtime(t)) if t else "",
+                                         f"{x['tiempo'] // 3600} h {x['tiempo'] // 60 % 60} min de juego" if x.get("tiempo") is not None else "") if p) or "sin fecha"
+
+        def elegir(cual):
+            self.pantalla_locke(self.locke)
+            if cual:
+                self.ocupar(True)
+                seguir(ruta, nube, d, cual)
+        remotas = nube.remoto["partidas"]
+        remoto = cuanto(remotas.get("melonds" if d["punto"] else "sav"))
+        self.jugando = False
+        self.pantalla_nueva(True)
+        p = self.panel()
+        dos = d["que"] == "preguntar"
+        self.rotulo(p, "¿Con qué partida sigues?" if dos else "Lo último está en el navegador", 17, letra=NEGRITA).pack(fill="x", pady=(0, self.px(10)))
+        t = "Has jugado en dos sitios sin que se sincronizaran. Si eliges la del servidor, la de este ordenador se queda aparte, con «.anterior» en el nombre." if dos else \
+            f"Jugaste en el navegador ({cuanto(remotas.get('web'))}) y lo dejaste sin guardar dentro del juego. Ese autoguardado no se puede abrir en melonDS.\n\nÁbrelo en el navegador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: {remoto}."
+        self.rotulo(p, t, color=SUAVE, wraplength=self.px(430)).pack(fill="x", pady=(0, self.px(12)))
+        for texto, cual in ([("La de este ordenador: " + cuanto(nube.local), "local"), ("La del servidor: " + remoto, "bajar")] if dos else [("Seguir desde lo último guardado", "bajar")]) + [("Volver", None)]:
+            self.boton(p, texto, lambda c=cual: elegir(c), principal=cual is None)[0].pack(fill="x", pady=(0, self.px(8)))
+        self.pie()
 
     def ocupar(self, si):
         self.jugando = si
@@ -305,7 +346,7 @@ class Ventana(tk.Tk):
             self.activar(b, not si, principal=False)
 
     def cerrar(self):
-        if self.jugando and not messagebox.askokcancel("Sincrolocke", "Si cierras el lanzador dejarán de enviarse tus datos y saldrá un aviso en el locke. ¿Cerrar?"):
+        if self.jugando and not messagebox.askokcancel("Sincrolocke", "Si cierras el lanzador dejarán de enviarse tus datos, no habrá autoguardado y saldrá un aviso en el locke. ¿Cerrar?"):
             return
         self.destroy()
 

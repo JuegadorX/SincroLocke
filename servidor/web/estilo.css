@@ -21,6 +21,7 @@ button:hover { border-color: var(--oro); }
 button.principal { background: var(--tinta); color: var(--papel); border-color: var(--tinta); font-weight: 600; }
 button.liso { background: none; border-color: transparent; }
 button:disabled { opacity: .5; cursor: default; }
+a.boton { display: inline-block; background: var(--tinta); color: var(--papel); border-radius: 8px; padding: .5rem .9rem; font-weight: 600; text-decoration: none; }
 :focus-visible { outline: 3px solid var(--oro); outline-offset: 2px; }
 input:not([type=checkbox]) { width: 100%; padding: .55rem .7rem; background: var(--hoja); border: 1px solid var(--linea); border-radius: 8px; }
 label { display: grid; gap: .3rem; font-weight: 600; }

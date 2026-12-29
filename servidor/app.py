@@ -1,5 +1,5 @@
 """Servidor de Sincrolocke. Escucha solo en 127.0.0.1; Tailscale Funnel pone delante el HTTPS."""
-import asyncio, contextlib, hashlib, json, logging, os, secrets, time
+import asyncio, contextlib, hashlib, json, logging, mimetypes, os, secrets, time
 from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
@@ -27,6 +27,9 @@ MAX_PARCHE = 128 * 2**20
 MAX_ROMS = 64                                 # por locke
 MAX_CUENTAS = 200                             # el registro es abierto: que nadie llene la base de datos
 MAGIA = b"SLKP1\n"
+SAV = 512 * 1024
+MAX_PARTIDA = 12 * 2**20                     # un punto guardado comprimido ocupa unos 2 MB
+MAX_DISPOSITIVOS = 5                          # por cuenta: ordenador, móvil…
 
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; "
@@ -36,6 +39,11 @@ CABECERAS = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000",
 }
+# Solo la página para jugar ejecuta WebAssembly (el emulador), y no carga nada de fuera. El resto de la web sigue sin permitirlo.
+CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
+           "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+mimetypes.add_type("application/wasm", ".wasm")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 
 class Seguro:
@@ -53,6 +61,8 @@ class Seguro:
             if m["type"] == "http.response.start":
                 puestas = {k.lower() for k, _ in m["headers"]}
                 extra = dict(CABECERAS)
+                if scope["path"].startswith("/jugar/"):
+                    extra["Content-Security-Policy"] = CSP_JUGAR
                 if b"cache-control" not in puestas:
                     extra["Cache-Control"] = "no-store" if scope["path"].startswith("/api/") else "no-cache"
                 m["headers"] = list(m["headers"]) + [(k.lower().encode(), x.encode()) for k, x in extra.items()]
@@ -92,6 +102,7 @@ def crear_app(carpeta, hosts=()):
     lim_ip, lim_usuario = Limite(15, 300), Limite(40, 3600)
     lim_registro = Limite(10, 3600)
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
+    lim_partida = Limite(90, 600)
 
     def ip(req):
         # uvicorn solo escucha en 127.0.0.1, así que X-Forwarded-For lo ha escrito el propio Tailscale
@@ -165,8 +176,9 @@ def crear_app(carpeta, hosts=()):
 
     async def entrar_cliente(req):
         u = await credenciales(req)
-        with db.tx() as c:                        # un solo lanzador por cuenta
-            c.execute("DELETE FROM sesiones WHERE usuario=? AND tipo='cliente'", (u["id"],))
+        with db.tx() as c:                        # se quedan los últimos dispositivos
+            c.execute("DELETE FROM sesiones WHERE usuario=? AND tipo='cliente' AND huella NOT IN "
+                      "(SELECT huella FROM sesiones WHERE usuario=? AND tipo='cliente' ORDER BY caduca DESC, rowid DESC LIMIT ?)", (u["id"], u["id"], MAX_DISPOSITIVOS - 1))
         return JSONResponse(dict(token=abrir(u["id"], "cliente", 90), nombre=u["nombre"]))
 
     async def registro(req):
@@ -398,14 +410,86 @@ def crear_app(carpeta, hosts=()):
         if not lim_datos.permite(u["id"]):
             raise HTTPException(429, "Demasiados envíos")
         d = v.envio(await cuerpo(req, 2 * 2**20))
+        turno = d.pop("turno", None)              # los lanzadores antiguos no lo mandan
 
         def guardar():
             with db.tx() as c:
+                if turno:
+                    es_su_turno(c, l["id"], u["id"], turno)
                 return aplicar(c, l, u["id"], d, MAPAS)
         nuevos = await run_in_threadpool(guardar)
         if nuevos or "estado" in d or "cajas" in d:
             avisar(l["id"], nuevos)
         return JSONResponse({})
+
+    # Las partidas son privadas: cada uno solo llega a la suya. El servidor no las abre, solo las guarda.
+    def jugador(req):
+        u = quien_cliente(req)
+        l = el_locke(req, u)
+        if not miembro(u, l["id"]):
+            raise HTTPException(403, "No estás en este locke")
+        return u["id"], l["id"]
+
+    def es_su_turno(c, locke, usuario, turno):
+        f = c.execute("SELECT turno FROM turnos WHERE locke=? AND usuario=?", (locke, usuario)).fetchone()
+        if not f or not secrets.compare_digest(f["turno"], turno):
+            raise HTTPException(409, "Has abierto esta partida en otro sitio")
+
+    async def abrir_partida(req):
+        """El dispositivo que abre la partida se queda el turno y se entera de qué hay guardado."""
+        u, l = jugador(req)
+        turno = secrets.token_hex(16)
+        with db.tx() as c:
+            c.execute("INSERT INTO turnos(locke,usuario,turno) VALUES(?,?,?) ON CONFLICT(locke,usuario) DO UPDATE SET turno=excluded.turno", (l, u, turno))
+        return JSONResponse(dict(turno=turno, version=db.uno("SELECT version FROM turnos WHERE locke=? AND usuario=?", l, u)["version"], partidas={
+            f.pop("tipo"): f for f in db.todo("SELECT tipo,tam,version,tiempo,momento FROM partidas WHERE locke=? AND usuario=?", l, u)}))
+
+    async def partida(req):
+        u, l = jugador(req)
+        tipo = req.path_params["tipo"]
+        if tipo not in ("sav", "web", "melonds"):
+            raise HTTPException(404, "No existe")
+        if not lim_partida.permite(u):
+            raise HTTPException(429, "Demasiadas copias seguidas. Espera un poco.")
+        if req.method == "GET":
+            f = db.uno("SELECT fichero FROM partidas WHERE locke=? AND usuario=? AND tipo=?", l, u, tipo)
+            if not f:
+                raise HTTPException(404, "No hay partida guardada")
+            return FileResponse(os.path.join(carpeta, "partidas", f["fichero"]), media_type="application/octet-stream")
+        turno, t = v.turno(req.headers.get("x-turno")), req.headers.get("x-tiempo", "")
+        tiempo = v.ent(int(t), 0, 1000 * 3600) if t.isascii() and t.isdigit() and len(t) < 9 else None
+        with db.tx() as c:                        # antes de recibir nada
+            es_su_turno(c, l, u, turno)
+        d = bytearray()
+        async for x in req.stream():
+            d += x
+            if len(d) > (SAV if tipo == "sav" else MAX_PARTIDA):
+                raise HTTPException(413, "La partida es demasiado grande")
+        if not d or (tipo == "sav" and len(d) != SAV):
+            raise HTTPException(400, "Eso no es una partida")
+        nombre = secrets.token_hex(16)
+        ruta = os.path.join(carpeta, "partidas", nombre)
+
+        def guardar():
+            try:
+                with open(ruta, "xb") as f:
+                    f.write(d)
+                    f.flush()
+                    os.fsync(f.fileno())
+                with db.tx() as c:
+                    es_su_turno(c, l, u, turno)
+                    viejo = c.execute("SELECT fichero FROM partidas WHERE locke=? AND usuario=? AND tipo=?", (l, u, tipo)).fetchone()
+                    n = c.execute("UPDATE turnos SET version=version+1 WHERE locke=? AND usuario=? RETURNING version", (l, u)).fetchone()["version"]
+                    c.execute("INSERT OR REPLACE INTO partidas VALUES(?,?,?,?,?,?,?,?)", (l, u, tipo, nombre, len(d), n, tiempo, int(time.time())))
+            except BaseException:
+                with contextlib.suppress(OSError):
+                    os.remove(ruta)
+                raise
+            if viejo:
+                with contextlib.suppress(OSError):
+                    os.remove(os.path.join(carpeta, "partidas", viejo["fichero"]))
+            return n
+        return JSONResponse(dict(version=await run_in_threadpool(guardar)))
 
     async def lanzador(req):
         """El exe de este servidor, que ya lleva su dirección dentro. Si no se ha instalado, el genérico de GitHub."""
@@ -418,6 +502,12 @@ def crear_app(carpeta, hosts=()):
 
     async def portada(req):
         return FileResponse(os.path.join(WEB, "index.html"))
+
+    async def jugar(req):
+        return FileResponse(os.path.join(WEB, "jugar", "index.html"))
+
+    async def a_jugar(req):
+        return RedirectResponse("/jugar/", 308)
 
     async def error_http(req, e):
         return JSONResponse(dict(error=e.detail), e.status_code)
@@ -434,13 +524,14 @@ def crear_app(carpeta, hosts=()):
 
     L = "/api/lockes/{id:int}"
     app = Starlette(routes=[
-        Route("/", portada),
+        Route("/", portada), Route("/jugar", a_jugar), Route("/jugar/", jugar),
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
         Route("/api/lanzador", lanzador),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
+        Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),
     ], exception_handlers={HTTPException: error_http, v.Invalido: error_datos, ClientDisconnect: cortado, Exception: error_interno})
     app.state.db = db

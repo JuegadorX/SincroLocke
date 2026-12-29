@@ -1,6 +1,6 @@
 # Sincrolocke
 
-Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Cada uno juega en su ordenador con melonDS y un lanzador lee la partida mientras juega. En la web del grupo se ve al momento:
+Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Se juega en Windows con melonDS y un lanzador, o directamente en el navegador del móvil o del ordenador. En los dos casos se lee la partida mientras juegas. En la web del grupo se ve al momento:
 
 - el primer Pokémon de cada ruta y si se capturó
 - quién ha muerto, dónde y contra qué
@@ -9,16 +9,33 @@ Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Cada un
 
 Y con un botón, el equipo vivo de cualquiera sale listo para importarlo en [Pokémon Showdown](https://play.pokemonshowdown.com/) y hacer torneos.
 
-El repositorio no incluye ningún juego ni emulador. Cada jugador necesita su propia copia de HeartGold y [melonDS](https://melonds.kuribo64.net/).
+El repositorio no incluye ningún juego. Cada jugador necesita su propia copia de HeartGold y, si usa el lanzador, [melonDS](https://melonds.kuribo64.net/). La versión de navegador lleva su propio emulador, una compilación de DeSmuME a partir de [desmume-wasm](https://github.com/44670/desmume-wasm).
 
 ## Para jugar
 
-1. Entra en la web del grupo, pulsa **Crear cuenta** y dile tu nombre de usuario al administrador para que te añada al locke.
-2. En la misma web, descarga el lanzador y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
-3. Ábrelo y entra con tu cuenta. Solo hace falta una vez. El exe genérico de Releases pide además la dirección de la web.
-4. Elige el locke, indica dónde están tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
+Entra en la web del grupo, pulsa **Crear cuenta** y dile tu nombre de usuario al administrador para que te añada al locke. Después, elige cómo jugar.
+
+### En Windows, con melonDS
+
+1. En la misma web, descarga el lanzador y ponlo en una carpeta tuya. Ahí se guardarán la ROM del locke y tu partida.
+2. Ábrelo y entra con tu cuenta. Solo hace falta una vez. El exe genérico de Releases pide además la dirección de la web.
+3. Elige el locke, indica dónde están tu `melonDS.exe` y tu HeartGold original, y pulsa **Jugar**.
 
 Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windows puede avisar la primera vez. Cada versión publica su SHA-256, y también puedes ejecutar el código directamente con `python sincrolocke.pyw` (Python 3.11, sin instalar nada más).
+
+### En el navegador (iPhone, Android u ordenador)
+
+1. Abre `/jugar/` en la web del grupo. En el iPhone, hazlo con Safari y pulsa **Compartir → Añadir a pantalla de inicio**; sin ese paso, iOS puede borrar la partida del móvil.
+2. Entra con tu cuenta y elige tu HeartGold original en `.nds`. El archivo no sale de tu dispositivo.
+3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando.
+
+### Autoguardado y cambio de dispositivo
+
+El juego se guarda solo cada minuto, aunque no guardes dentro del juego. La copia del servidor se renueva cada tres minutos, al guardar dentro del juego y al cerrar. Si abres la partida en otro dispositivo con tu cuenta, sigue por donde ibas, y la que quede abierta en el anterior deja de enviarse.
+
+Los autoguardados de melonDS y los del navegador no son compatibles entre sí. **Para pasar de uno a otro, guarda antes desde el menú del juego.** Si se te olvida, te avisa y puedes volver atrás a guardar.
+
+El lanzador usa el estado 8 de melonDS, con sus teclas de fábrica (Mayús+F8 y F8). Si has cambiado esas teclas, no habrá autoguardado. Si has cambiado la carpeta de partidas, tampoco habrá sincronización.
 
 ## Para el administrador
 
@@ -26,7 +43,7 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 2. En la web, crea un locke y elige la ROM original y las randomizadas. El navegador calcula las diferencias y sube solo eso: las ROM no salen de tu ordenador. Si hay varias, el servidor reparte una al azar a cada jugador.
 3. Pasa la dirección de la web a tus amigos para que creen su cuenta. Después, dentro del locke, pulsa **Añadir jugadores** y marca quién juega.
 
-Todos tienen que partir de la misma edición e idioma que tú. El lanzador comprueba con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, su ROM ya no se puede cambiar. Si después entra más gente en un locke con ROM distintas, añade más desde **Añadir jugadores**.
+Todos tienen que partir de la misma edición e idioma que tú. El lanzador y la versión de navegador comprueban con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, su ROM ya no se puede cambiar. Si después entra más gente en un locke con ROM distintas, añade más desde **Añadir jugadores**.
 
 ### Varias ROM con los mismos ajustes
 
@@ -82,18 +99,18 @@ python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --ad
 | Situación | Qué pasa |
 | --- | --- |
 | Cerrar sin guardar tras una muerte | La muerte ya está enviada y no se borra. Si se pierden más de 5 minutos de juego, además hay aviso |
-| Cargar un estado del emulador | Aviso: el reloj del juego retrocede |
+| Cargar un estado del emulador | Aviso: el reloj del juego retrocede. Seguir desde el autoguardado no cuenta |
 | Usar a un Pokémon muerto | Aviso |
 | Capturar un segundo Pokémon en la ruta | Aviso |
-| Jugar sin el lanzador | Aviso al volver, si ha avanzado el tiempo de juego |
+| Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |
 | Trucos de melonDS activados | Aviso |
 | Quedarse sin internet | Se guarda todo y se envía al volver la conexión |
 
 Los avisos no castigan a nadie: el grupo decide. Un cierre inesperado del emulador también puede provocar uno.
 
-**Límite importante:** el lanzador se ejecuta en el ordenador del jugador. Alguien con conocimientos de programación podría modificarlo y enviar datos falsos. Esto frena las trampas habituales entre amigos, no a un atacante decidido.
+**Límite importante:** el lanzador y el emulador del navegador se ejecutan en el dispositivo del jugador. Alguien con conocimientos de programación podría modificarlos y enviar datos falsos. Esto frena las trampas habituales entre amigos, no a un atacante decidido.
 
-Está probado con HeartGold en español y melonDS 1.1 en Windows. SoulSilver y otros idiomas usan las mismas estructuras, pero no se han probado.
+Está probado con HeartGold en español, con melonDS 1.1 en Windows y con Chrome. SoulSilver y otros idiomas usan las mismas estructuras, pero no se han probado.
 
 ## Desarrollo
 
@@ -105,6 +122,16 @@ python -m servidor.gestion crear-admin yo
 python -m uvicorn --factory servidor.app:app --port 8765
 ```
 
-`servidor/` es la API y la web, `cliente/` el lanzador y `despliegue/` el servicio de systemd. La seguridad se explica en [SECURITY.md](SECURITY.md).
+`servidor/` es la API y la web, `servidor/web/jugar/` la versión de navegador, `cliente/` el lanzador, `emulador/` lo necesario para compilar DeSmuME y `despliegue/` el servicio de systemd. La seguridad se explica en [SECURITY.md](SECURITY.md).
+
+El emulador ya va compilado en `servidor/web/jugar/emu/`. Para rehacerlo hace falta [Emscripten](https://emscripten.org/):
+
+```sh
+./emulador/compilar.sh carpeta_de_trabajo
+```
+
+## Licencia
+
+MIT, salvo el emulador: `emulador/` y `servidor/web/jugar/emu/` derivan de DeSmuME y son GPL-2.0-or-later ([texto](servidor/web/jugar/emu/COPYING)). El código fuente de lo compilado es el commit de desmume-wasm que indica `emulador/compilar.sh`, más `arreglos.patch` y `puente.cpp`.
 
 Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.

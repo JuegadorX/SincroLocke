@@ -52,6 +52,7 @@ def rango(lo, hi):
 
 uid = patron(r"[0-9a-f]{8}s?", "identificador no válido")
 sha = patron(r"[0-9a-f]{64}", "huella no válida")
+turno = patron(r"[0-9a-f]{32}", "turno no válido")
 usuario = patron(r"[A-Za-z0-9_\-]{3,20}", "El usuario lleva de 3 a 20 letras, números, guiones o guiones bajos.")
 
 
@@ -97,4 +98,4 @@ def _suceso(v):
 
 envio = lambda v: dic(v, dict(
     seguido=booleano, trucos=booleano, estado=_estado, cajas=lambda x: lista(x, 18, _caja),
-    sucesos=lambda x: lista(x, 200, _suceso)), ("estado", "cajas"))
+    sucesos=lambda x: lista(x, 200, _suceso), turno=turno), ("estado", "cajas", "turno"))

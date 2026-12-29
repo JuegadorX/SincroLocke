@@ -352,3 +352,67 @@ def test_cajas_y_tamano(m):
     assert ana["conectado"] and len(m.ana.get(f"/api/lockes/{m.id}/cajas/{ana['id']}").json()) == 18
     r = m.lanz.post(f"/api/cliente/lockes/{m.id}/datos", content=b" " * (3 * 2**20), headers={"Content-Type": "application/json"})
     assert r.status_code == 413
+
+
+# --- jugar en el navegador ---
+
+def test_solo_la_pagina_para_jugar_puede_ejecutar_el_emulador(m):
+    n = m.nuevo()
+    csp = lambda ruta: (r := n.get(ruta, follow_redirects=False), r.headers["content-security-policy"])
+    assert (n.get("/jugar", follow_redirects=False).status_code, n.get("/jugar", follow_redirects=False).headers["location"]) == (308, "/jugar/")
+    for ruta, tipo in (("/jugar/", "text/html"), ("/jugar/app.js", "javascript"), ("/jugar/emu/ds.js", "javascript"), ("/jugar/emu/ds.wasm", "application/wasm"),
+                       ("/jugar/manifest.webmanifest", "application/manifest+json"), ("/jugar/icono-180.png", "image/png"), ("/jugar/emu/COPYING", "")):
+        r, c = csp(ruta)
+        assert r.status_code == 200 and tipo in r.headers["content-type"], ruta
+        assert "'wasm-unsafe-eval'" in c and "http" not in c and "unsafe-inline" not in c and "'unsafe-eval'" not in c
+        assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-cache"
+    for ruta in ("/", "/app.js", "/jugar", "/jugarx", "/api/yo", "/api/jugar/"):
+        assert "wasm" not in csp(ruta)[1], ruta
+
+
+# --- partidas guardadas ---
+
+def test_la_partida_sigue_en_otro_dispositivo(m):
+    P, sav = f"/api/cliente/lockes/{m.id}/partida", bytes(512 * 1024)
+    movil = m.nuevo()
+    movil.headers["Authorization"] = "Bearer " + movil.post("/api/cliente/entrar", json=dict(usuario="ana", clave=CLAVE)).json()["token"]
+    abre = lambda c: c.post(P, json={}).json()
+    sube = lambda c, tipo, d, turno, t=100: c.put(f"{P}/{tipo}", content=d, headers={"X-Turno": turno, "X-Tiempo": str(t)})
+    a = abre(m.lanz)                             # entrar en el móvil no echa al ordenador
+    assert (a["version"], a["partidas"]) == (0, {})
+    assert sube(m.lanz, "sav", sav, a["turno"]).json() == dict(version=1)
+    assert sube(m.lanz, "melonds", b"punto", a["turno"], 160).json() == dict(version=2)
+    assert sube(m.lanz, "melonds", b"punto 2", a["turno"], 220).json() == dict(version=3)
+    assert len(list((m.dir / "partidas").iterdir())) == 2   # lo sustituido se borra
+    b = abre(movil)
+    assert b["version"] == 3 and {k: (x["version"], x["tiempo"]) for k, x in b["partidas"].items()} == dict(sav=(1, 100), melonds=(3, 220))
+    assert movil.get(P + "/sav").content == sav and movil.get(P + "/melonds").content == b"punto 2" and movil.get(P + "/web").status_code == 404
+    # el ordenador ya no puede pisar lo del móvil, ni con la partida ni con los datos
+    assert sube(m.lanz, "sav", sav, a["turno"]).status_code == 409
+    assert m.manda(dict(envio(), turno=a["turno"])).status_code == 409
+    assert movil.post(f"/api/cliente/lockes/{m.id}/datos", json=dict(envio(), turno=b["turno"])).status_code == 200
+    assert m.manda(envio(110)).status_code == 200          # lanzador antiguo, sin turno
+
+
+def test_partidas_ajenas_o_malas(m):
+    P = f"/api/cliente/lockes/{m.id}/partida"
+    t = m.lanz.post(P, json={}).json()["turno"]
+    sube = lambda tipo, d, turno=t, **k: m.lanz.put(f"{P}/{tipo}", content=d, headers={"X-Turno": turno, **k}).status_code
+    assert [sube("sav", b"corta"), sube("sav", bytes(512 * 1024 + 1)), sube("web", b""), sube("web", bytes(12 * 2**20 + 1)), sube("otra", b"x"), sube("web", b"x", "0" * 32), sube("web", b"x", "../..")] == [400, 413, 400, 413, 404, 409, 400]
+    assert sube("web", b"x") == 200
+    assert m.ana.post(P, json={}).status_code == 401 and m.nuevo().get(P + "/web").status_code == 401        # la cookie de la web no vale
+    eva = m.nuevo()
+    eva.post("/api/registro", json=dict(usuario="eva", clave=CLAVE))
+    eva.headers["Authorization"] = "Bearer " + eva.post("/api/cliente/entrar", json=dict(usuario="eva", clave=CLAVE)).json()["token"]
+    assert eva.post(P, json={}).status_code == 404 and eva.get(P + "/web").status_code == 404
+    jefe = m.nuevo()
+    jefe.headers["Authorization"] = "Bearer " + jefe.post("/api/cliente/entrar", json=dict(usuario="jefe", clave=CLAVE)).json()["token"]
+    assert jefe.get(P + "/web").status_code == 404         # ni el administrador ve la de otro
+    assert len(list((m.dir / "partidas").iterdir())) == 1
+
+
+def test_como_mucho_cinco_dispositivos(m):
+    n = m.nuevo()
+    fichas = [n.post("/api/cliente/entrar", json=dict(usuario="ana", clave=CLAVE)).json()["token"] for _ in range(5)]
+    assert m.lanz.get("/api/lockes").status_code == 401     # el más antiguo se cierra
+    assert all(n.get("/api/lockes", headers={"Authorization": "Bearer " + x}).status_code == 200 for x in fichas)

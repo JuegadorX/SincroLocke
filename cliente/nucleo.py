@@ -4,8 +4,11 @@ from ctypes import wintypes as W
 
 from . import parche, rom
 from .lector import Cerrado, Partida, Proceso, Vigilante
+from .melonds import ajustes, carpetas, estado as tecla_estado
+from .nube import Nube, huella, leer
 from .red import Rechazado, SinRed
 
+CADA_PUNTO, CADA_SUBIDA = 60, 170                       # segundos entre autoguardados y entre copias al servidor (unos 2 MB)
 AJUSTES = os.path.join(os.environ.get("APPDATA", "."), "Sincrolocke")
 
 
@@ -73,20 +76,27 @@ def preparar_rom(srv, locke, original):
     return destino
 
 
+def preparar_partida(srv, locke, melonds, ruta_rom):
+    """Coge el turno en el servidor y mira con qué partida toca seguir. Devuelve (nube, decisión)."""
+    con_sav, con_estado = carpetas(melonds)
+    n = Nube(srv, locke, ruta_rom, escribir, con_estado)
+    n.con_sav = con_sav
+    d = n.abrir()
+    return n, d if con_sav else dict(que="local")
+
+
 def trucos_activos(melonds):
-    try:
-        with open(os.path.join(os.path.dirname(melonds), "melonDS.toml"), encoding="utf8") as f:
-            return any(l.replace(" ", "").strip() == "EnableCheats=true" for l in f)
-    except OSError:
-        return False
+    a = ajustes(melonds)
+    return any(d.get("EnableCheats") is True for d in (a, *a.values()) if isinstance(d, dict))
 
 
 class Sesion(threading.Thread):
     """Lanza melonDS, vigila la partida y envía los cambios. `avisa(texto)` y `fin()` se llaman desde este hilo."""
 
-    def __init__(self, srv, locke, melonds, ruta_rom, avisa, fin):
+    def __init__(self, srv, locke, melonds, ruta_rom, nube, avisa, fin):
         super().__init__(daemon=True)
         self.srv, self.id, self.melonds, self.rom, self.avisa, self.fin = srv, int(locke["id"]), melonds, ruta_rom, avisa, fin
+        self.nube = nube
         self.cola_ruta = os.path.join(os.path.dirname(ruta_rom), "pendiente.json")
         self.cola, self.estado, self.cajas = [], None, None
         self.cerrojo, self.hay, self.acabado = threading.Lock(), threading.Event(), False
@@ -100,13 +110,21 @@ class Sesion(threading.Thread):
     def run(self):
         envio = threading.Thread(target=self._enviar, daemon=True)
         envio.start()
+        self.copia = threading.Thread(target=self._copiar, daemon=True)
+        self.copia.start()
         try:
             self._vigilar()
         except Exception as e:
             self.avisa(f"Error: {e}")
+        if self.nube.con_sav:                                   # lo que melonDS haya escrito al cerrarse
+            self._mirar_sav(True)
         self.acabado = True
         self.hay.set()
         envio.join(30)
+        self.copia.join(60)
+        if not self.nube.cortada and not self.nube.subir():
+            self.avisa("melonDS cerrado. No se ha podido copiar tu partida al servidor: saldrá la próxima vez.")
+            return self.fin()
         self.avisa("melonDS cerrado." if not self.cola else "melonDS cerrado. Quedan datos por enviar: saldrán la próxima vez.")
         self.fin()
 
@@ -116,13 +134,20 @@ class Sesion(threading.Thread):
         juego = subprocess.Popen([self.melonds, self.rom], cwd=os.path.dirname(self.melonds))
         proceso = Proceso(juego.pid)
         vigilante, partida, t_cajas = None, None, 0
+        self.sav_visto = self.sav_quieto = huella(leer(self.nube.sav))
+        self.t_punto, ficha, t_sav, memoria = time.monotonic(), self.nube.ficha(), 0, None
         self.avisa("Juego abierto. Esperando a que cargue la partida…")
         try:
             while juego.poll() is None:
                 try:
                     if not partida or not partida.viva():
                         partida = Partida(proceso, curvas)
-                        vigilante = Vigilante(partida)
+                        if ficha:
+                            if self._cargar_punto(juego, partida, ficha):
+                                memoria = ficha.get("memoria")
+                            ficha = partida = None              # la memoria del juego es otra: se vuelve a buscar todo
+                            continue
+                        vigilante, memoria = Vigilante(partida, memoria), None
                         self.seguido = False
                     estado, sucesos = vigilante.mirar()
                     cajas = None
@@ -140,9 +165,77 @@ class Sesion(threading.Thread):
                             escribir(self.cola_ruta, json.dumps(self.cola, ensure_ascii=False).encode())
                     if sucesos:
                         self.hay.set()
+                    ahora = time.monotonic()
+                    if self.nube.con_sav and ahora - t_sav > 1:
+                        t_sav = ahora
+                        if self._mirar_sav():                   # ha guardado dentro del juego: el punto tiene que ser posterior
+                            self.t_punto = -CADA_PUNTO
+                    if self.nube.con_estado and ahora - self.t_punto > CADA_PUNTO:
+                        self.t_punto = ahora
+                        self._guardar_punto(juego, vigilante)
                 time.sleep(.05)
         finally:
             proceso.cerrar()
+
+    # --- autoguardado y copia en el servidor ---
+    def _cargar_punto(self, juego, partida, ficha):
+        """Sigue donde lo dejó: pide a melonDS su estado 8 y comprueba en la memoria del juego que ha entrado."""
+        self.avisa("Recuperando el punto donde lo dejaste…")
+        for _ in range(10):
+            tecla_estado(juego.pid, False)
+            time.sleep(.8)
+            if juego.poll() is not None:
+                return False
+            try:                                                # el estado trae otra memoria: hay que volver a localizar los datos
+                j = partida._buscar_bloques() and partida.jugador()
+            except Cerrado:
+                continue
+            if j and j["tiempo"] >= ficha["tiempo"]:
+                return True
+        if juego.poll() is None:                                # que el próximo autoguardado no lo pise
+            os.replace(self.nube.ml, self.nube.ml + ".anterior")
+        self.avisa("No se ha podido recuperar el autoguardado. Sigues desde lo último que guardaste en el juego.")
+        return False
+
+    def _guardar_punto(self, juego, vigilante):
+        if self.nube.cortada or vigilante.tiempo is None:
+            return
+        fecha = lambda: os.stat(self.nube.ml).st_mtime_ns if os.path.exists(self.nube.ml) else 0
+        antes, tiempo, memoria = fecha(), vigilante.tiempo, vigilante.memoria()
+        tecla_estado(juego.pid, True)
+        for _ in range(10):
+            if fecha() != antes:
+                time.sleep(.05)
+                self.nube.anotar_punto(tiempo, memoria)
+                return
+            time.sleep(.03)
+
+    def _mirar_sav(self, ya=False):
+        """True cuando melonDS ha terminado de escribir una partida nueva (dos lecturas iguales seguidas)."""
+        h = huella(leer(self.nube.sav))
+        quieto, self.sav_quieto = h == self.sav_quieto or ya, h
+        if not h or not quieto or h == self.sav_visto:
+            return False
+        self.sav_visto = h
+        self.nube.poner("sav", (self.estado or {}).get("tiempo"))
+        self.t_copia = 0
+        return True
+
+    def _copiar(self):
+        """En su propio hilo: subir unos megas no puede frenar la vigilancia."""
+        self.t_copia, espera = time.monotonic() - CADA_SUBIDA + 20, 0
+        if self.nube.con_sav and self.nube.local["sucio"]:     # quedó algo sin subir, o es la primera vez
+            t = self.nube.local.get("tiempo")
+            self.nube.poner("sav", t)
+            self.nube.poner("melonds", t)
+        while not self.acabado and not self.nube.cortada:
+            time.sleep(1)
+            if self.nube.espera and time.monotonic() - self.t_copia > CADA_SUBIDA + espera:
+                time.sleep(2)                                   # que dé tiempo al punto que sigue a cada guardado
+                self.t_copia = time.monotonic()
+                espera = 0 if self.nube.subir() else 60
+        if self.nube.cortada:
+            self.avisa("El servidor no recibe esta partida: la has abierto en otro dispositivo. Cierra melonDS.")
 
     def _enviar(self):
         ultimo, ultimas_cajas, t, espera = None, None, 0, 2
@@ -155,7 +248,7 @@ class Sesion(threading.Thread):
             # El reloj del juego cambia cada segundo: por sí solo no merece un envío
             fijo = estado and {k: x for k, x in estado.items() if k != "tiempo"}
             if estado and (sucesos or fijo != ultimo or cajas != ultimas_cajas or time.monotonic() - t > 10 or self.acabado):
-                d = dict(seguido=self.seguido, trucos=self.trucos, estado=estado, sucesos=sucesos)
+                d = dict(seguido=self.seguido, trucos=self.trucos, estado=estado, sucesos=sucesos, turno=self.nube.turno)
                 if cajas is not None and cajas != ultimas_cajas:
                     d["cajas"] = cajas
                 try:
@@ -167,6 +260,9 @@ class Sesion(threading.Thread):
                     espera = min(espera * 2, 30)
                     continue
                 except Rechazado as e:
+                    if e.codigo == 409:
+                        self.nube.cortada = True
+                        return
                     self.avisa(f"El servidor no acepta los datos: {e}")
                     if self.acabado or e.codigo == 401:
                         return

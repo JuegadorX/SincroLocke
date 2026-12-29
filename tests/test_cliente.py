@@ -4,7 +4,8 @@ import pytest
 
 from cliente import rom
 from cliente.parche import ParcheMalo, aplicar
-from cliente.red import normalizar
+from cliente.nube import Nube, decidir, desempaquetar, empaquetar, huella
+from cliente.red import Rechazado, SinRed, normalizar
 
 if sys.platform == "win32":
     from cliente.lector import Vigilante, cifrar, pokemon
@@ -83,3 +84,97 @@ def test_direccion():
 def test_experiencia():
     assert [t[100] for t in rom.TABLA] == [1000000, 600000, 1640000, 1059860, 800000, 1250000]
     assert (rom.nivel(3, 134), rom.nivel(3, 135)) == (4, 5)
+
+
+def remoto(version=0, **p):
+    return dict(version=version, turno="0" * 32, partidas={k: dict(version=x, tiempo=1, momento=1) for k, x in p.items()})
+
+
+def test_con_que_partida_se_empieza():
+    l = lambda hay=True, base=0, sucio=False: dict(hay=hay, base=base, sucio=sucio)
+    assert decidir(l(), remoto(), "melonds") == dict(que="local")
+    assert decidir(l(base=4, sucio=True), remoto(4, sav=1, melonds=4), "melonds") == dict(que="local")
+    assert decidir(l(False), remoto(4, sav=3, melonds=4), "melonds") == dict(que="bajar", punto=True, sin_guardar=False)
+    assert decidir(l(base=2), remoto(5, sav=5, melonds=4), "melonds") == dict(que="bajar", punto=False, sin_guardar=False)
+    assert decidir(l(base=2), remoto(5, sav=1, melonds=2, web=5), "melonds") == dict(que="bajar", punto=True, sin_guardar=True)
+    r = remoto(5, sav=4, web=5)                             # guardó en el juego y cerró a los pocos segundos: se sigue sin preguntar
+    r["partidas"]["web"]["tiempo"] = 31
+    assert not decidir(l(base=2), r, "melonds")["sin_guardar"]
+    r["partidas"]["web"]["tiempo"] = 32
+    assert decidir(l(base=2), r, "melonds")["sin_guardar"]
+    assert decidir(l(base=2, sucio=True), remoto(5, sav=5), "melonds") == dict(que="preguntar", punto=False, sin_guardar=False)
+
+
+class SrvFalso:
+    def __init__(self):
+        self.p, self.version, self.turno, self.caido = {}, 0, 0, False
+
+    def pedir(self, metodo, ruta, datos=None, binario=False, cuerpo=None, cabeceras=()):
+        if self.caido:
+            raise SinRed("caído")
+        tipo = ruta.rsplit("/", 1)[1]
+        if metodo == "POST":
+            self.turno += 1
+            return dict(version=self.version, turno=str(self.turno), partidas={k: dict(version=x[0], tiempo=x[2], momento=1) for k, x in self.p.items()})
+        if metodo == "GET":
+            return self.p[tipo][1]
+        if cabeceras["X-Turno"] != str(self.turno):
+            raise Rechazado(409, "otro sitio")
+        self.version += 1
+        self.p[tipo] = (self.version, cuerpo, int(cabeceras["X-Tiempo"]))
+        return dict(version=self.version)
+
+
+def test_la_partida_viaja_entre_ordenadores(tmp_path):
+    srv = SrvFalso()
+
+    def escribir(ruta, d):
+        with open(ruta, "wb") as f:
+            f.write(d)
+
+    def pc(nombre):
+        c = tmp_path / nombre
+        c.mkdir(exist_ok=True)
+        n = Nube(srv, dict(id=1, final_sha="f" * 64), str(c / "locke.nds"), escribir)
+        return c, n
+    c1, n1 = pc("uno")
+    s1, s2 = bytes(512 * 1024), b"\1" * 512 * 1024
+    (c1 / "locke.sav").write_bytes(s1)                      # quien ya jugaba antes de que existiera esto
+    d = n1.abrir()
+    assert d == dict(que="local") and n1.local["sucio"]
+    n1.quedarse(d, "local")
+    (c1 / "locke.ml8").write_bytes(b"estado 1")
+    n1.poner("sav", 100)
+    n1.anotar_punto(160, dict(muertos=["a"]))
+    srv.caido = True
+    assert not n1.subir() and set(n1.espera) == {"sav", "melonds"} and n1.local["sucio"]
+    srv.caido = False
+    assert n1.subir() and not n1.local["sucio"] and n1.local["base"] == srv.version == 2
+
+    c2, n2 = pc("dos")
+    d = n2.abrir()
+    n2.quedarse(d, d["que"])
+    assert (c2 / "locke.sav").read_bytes() == s1 and (c2 / "locke.ml8").read_bytes() == b"estado 1"
+    assert n2.ficha()["tiempo"] == 160 and n2.ficha()["memoria"] == dict(muertos=["a"])
+    n1.poner("sav", 170)                                    # el primero sigue abierto: ya no puede escribir
+    assert not n1.subir() and n1.cortada
+    (c2 / "locke.sav").write_bytes(s2)                      # guarda en el juego: el punto anterior ya no vale
+    assert n2.ficha() is None
+    n2.poner("sav", 200)
+    n2.poner("melonds", 200)
+    assert n2.subir() and not n2.espera and srv.version == 3
+
+    c1, n1 = pc("uno")
+    d = n1.abrir()
+    assert d == dict(que="preguntar", punto=False, sin_guardar=False)
+    n1.quedarse(d, "bajar")
+    assert (c1 / "locke.sav").read_bytes() == s2 and (c1 / "locke.sav.anterior").read_bytes() == s1 and not (c1 / "locke.ml8").exists() and n1.ficha() is None
+    assert pc("uno")[1].abrir() == dict(que="local")
+
+
+def test_autoguardado_del_servidor():
+    f, e = dict(sha="a", tiempo=3), b"x" * 5000
+    assert desempaquetar(empaquetar(f, e)) == (f, e)
+    with pytest.raises(ValueError):
+        desempaquetar(empaquetar([], e))
+    assert huella(b"") is None

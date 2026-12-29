@@ -8,18 +8,26 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 - Cualquiera puede crear una cuenta, pero nunca de administrador, y no ve ningún locke hasta que el administrador la añade. Hay un límite de cuentas nuevas por conexión y un máximo de 200 en total.
 - Las contraseñas se guardan con scrypt. De las sesiones y los tokens solo se guarda la huella SHA-256.
 - La cookie es `__Host-`, `HttpOnly`, `Secure` y `SameSite=Strict`. Todo lo que modifica algo exige además una cabecera propia y el mismo origen.
-- El token del lanzador no sirve para entrar en la web, ni al revés. Un jugador solo puede escribir sus propios datos.
+- El token del lanzador y de la versión de navegador no sirve para entrar en la web, ni al revés. Un jugador solo puede leer su propia partida y escribir sus propios datos. Cada cuenta puede tener cinco dispositivos con la sesión abierta; el sexto cierra la más antigua.
+- Las partidas sincronizadas ocupan como mucho 12 MB por archivo y se guardan como datos: el servidor no las abre ni las interpreta. Solo puede escribir el último dispositivo que abrió la partida.
 - Hay límite de intentos por dirección y por cuenta, y límites de tamaño y frecuencia en los envíos.
-- Todo lo recibido se valida campo a campo. La web nunca interpreta como HTML lo que escriben los jugadores, y una CSP estricta bloquea cualquier script ajeno.
+- Todo lo recibido se valida campo a campo. La web nunca interpreta como HTML lo que escriben los jugadores, y una CSP estricta bloquea cualquier script ajeno. Solo `/jugar/` permite además WebAssembly, que es lo que necesita el emulador.
 - El historial es de solo añadir: la propia base de datos rechaza cambios y borrados.
 - El servicio corre con un usuario sin privilegios y aislado por systemd. Solo puede escribir en su carpeta de datos.
 
 ## Lanzador
 
-- Abre el emulador con permiso de solo lectura. No modifica la partida ni inyecta nada.
+- Lee la memoria del emulador con permiso de solo lectura, sin inyectar nada. Para el autoguardado le pide a melonDS que guarde o cargue su estado 8, con la misma tecla que usarías tú.
+- Antes de sustituir una partida por la del servidor, aparta la que había con otro nombre.
 - Solo se conecta por HTTPS con certificado válido (o a `localhost`) y no sigue redirecciones.
 - No guarda la contraseña. El token se cifra con DPAPI, ligado a tu usuario de Windows.
 - Comprueba con SHA-256 el parche descargado y la ROM resultante.
+
+## Versión de navegador
+
+- La ROM se prepara y se queda en el dispositivo. Al servidor solo van los datos del locke y la partida.
+- No guarda la contraseña. El token queda en el almacenamiento del navegador, ligado a esta web, y **Salir** lo borra.
+- No carga nada de terceros. El emulador se compila desde un commit fijado y se sirve desde el propio servidor.
 
 ## Limitaciones conocidas
 
