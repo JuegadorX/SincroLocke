@@ -13,7 +13,7 @@ El repositorio no incluye ningún juego. Cada jugador necesita su propia copia d
 
 ## Para jugar
 
-Entra en la web del grupo, pulsa **Crear cuenta** y dile tu nombre de usuario al administrador para que te añada al locke. Después, elige cómo jugar.
+Entra en la web del grupo, pulsa **Crear cuenta** y, si hay un locke público, di que sí cuando te pregunte si quieres entrar. En los demás lockes tiene que añadirte el administrador. Después, elige cómo jugar.
 
 ### En Windows, con melonDS
 
@@ -43,7 +43,9 @@ El lanzador usa el estado 8 de melonDS, con sus teclas de fábrica (Mayús+F8 y 
 
 1. Randomiza tu HeartGold, por ejemplo con [Universal Pokemon Randomizer ZX](https://github.com/Ajarmar/universal-pokemon-randomizer-zx): una vez por jugador para que cada uno tenga su semilla, o una sola para todos.
 2. En la web, crea un locke y elige la ROM original y las randomizadas. El navegador calcula las diferencias y sube solo eso: las ROM no salen de tu ordenador. Si hay varias, el servidor reparte una al azar a cada jugador.
-3. Pasa la dirección de la web a tus amigos para que creen su cuenta. Después, dentro del locke, pulsa **Añadir jugadores** y marca quién juega.
+3. Pasa la dirección de la web a tus amigos para que creen su cuenta. Después, dentro del locke, pulsa **Añadir jugadores** y marca quién juega. Si lo haces **público**, cada uno entra solo al crear su cuenta, mientras queden ROM libres.
+
+Cualquiera que tenga la dirección puede crear una cuenta, entrar en un locke público y ver las partidas de los demás. Cuando estéis todos, desmarca **Locke público**. Si sacas a alguien, no puede volver a entrar por su cuenta.
 
 Todos tienen que partir de la misma edición e idioma que tú. El lanzador y la versión de navegador comprueban con SHA-256 que la ROM final es idéntica. Cuando alguien empieza a jugar, su ROM ya no se puede cambiar. Si después entra más gente en un locke con ROM distintas, añade más desde **Añadir jugadores**.
 
@@ -82,7 +84,7 @@ sudo tailscale funnel --bg --https=10000 8767
 
 La dirección sería entonces `https://nombre.tu-red.ts.net:10000`. Las webs que comparten nombre reciben también las cookies de las demás, así que publica ahí solo servicios tuyos.
 
-Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Para borrar una cuenta que no está en ningún locke: `sudo sincrolocke-gestion borrar SU_NOMBRE`. Los datos están en `/var/lib/sincrolocke`.
+Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contraseña: `sudo sincrolocke-gestion clave SU_NOMBRE`. Para borrar una cuenta que no está en ningún locke: `sudo sincrolocke-gestion borrar SU_NOMBRE`. Para borrar lockes enteros, con su historial y sus partidas: `sudo sincrolocke-gestion borrar-lockes 1 2`, con el número que sale en su dirección web. Antes de borrar enseña qué hay en cada uno y pide confirmación. Los datos están en `/var/lib/sincrolocke`.
 
 ### Un exe que ya sepa la dirección
 

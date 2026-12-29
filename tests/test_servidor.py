@@ -125,12 +125,13 @@ def test_actualizar_una_base_antigua(m):
         c.execute("DROP TABLE miembros")
         c.execute("DROP TABLE roms")
         c.execute("ALTER TABLE lockes DROP COLUMN gen")
+        c.execute("ALTER TABLE lockes DROP COLUMN publico")
         c.execute("CREATE TABLE invitaciones(huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id))")
         c.execute("INSERT INTO invitaciones VALUES('x',1,?)", (m.ana_id,))
         c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES('mirona','x',0)")
     q = "SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario ORDER BY 1"
     b = Base(str(m.dir))
-    assert b.todo("SELECT gen FROM lockes") == [{"gen": None}] and b.todo("SELECT * FROM roms") == []
+    assert b.todo("SELECT gen,publico FROM lockes") == [{"gen": None, "publico": 0}] and b.todo("SELECT * FROM roms") == []
     assert [f["nombre"] for f in b.todo(q)] == ["ana", "jefe"] and len(b.todo("SELECT * FROM historial")) == 1
     with b.tx() as c:
         c.execute("DELETE FROM miembros")
@@ -420,3 +421,72 @@ def test_como_mucho_cinco_dispositivos(m):
     fichas = [n.post("/api/cliente/entrar", json=dict(usuario="ana", clave=CLAVE)).json()["token"] for _ in range(5)]
     assert m.lanz.get("/api/lockes").status_code == 401     # el más antiguo se cierra
     assert all(n.get("/api/lockes", headers={"Authorization": "Bearer " + x}).status_code == 200 for x in fichas)
+
+
+# --- lockes públicos ---
+
+def test_locke_publico(m):
+    u = f"/api/lockes/{m.id}"
+    rom = lambda n: m.jefe.post(u + "/roms", content=b"SLKP1\n" + bytes([n]), headers={"X-Base": "a" * 64, "X-Final": f"{n:064x}", "X-Tam": "5"}).status_code
+    cuenta = lambda n: (lambda c: (c, c.post("/api/registro", json=dict(usuario=n, clave=CLAVE)).json()["id"]))(m.nuevo())
+    publico = lambda x, quien=m.jefe: quien.post(u + "/publico", json=dict(publico=x)).status_code
+    (eva, eva_id), (leo, _), (bea, _) = cuenta("eva"), cuenta("leo"), cuenta("bea")
+    entra = lambda c: c.post(u + "/unirse", json={}).status_code
+    assert [rom(n) for n in range(4)] == [200] * 4                  # jefe y ana ya tienen la suya: quedan dos
+    assert eva.get("/api/publicos").json() == [] and entra(eva) == 404          # privado: ni se ve ni se entra
+    assert m.nuevo().get("/api/publicos").status_code == m.nuevo().post(u + "/unirse", json={}).status_code == 401
+    assert [publico(True, eva), publico(1), publico(True)] == [403, 400, 200]
+    assert eva.get("/api/publicos").json() == [dict(id=m.id, nombre="Prueba", jugadores=2, plazas=2)]
+    assert eva.get(u).status_code == 404 and m.ana.get("/api/publicos").json() == []      # antes de entrar no se ve lo de dentro
+    assert [entra(eva), entra(eva), eva.get(u).status_code, eva.get(u + "/parche").status_code] == [200, 404, 200, 200]
+    lanz = m.nuevo()                                                # desde la app, con su token
+    lanz.headers["Authorization"] = "Bearer " + lanz.post("/api/cliente/entrar", json=dict(usuario="leo", clave=CLAVE)).json()["token"]
+    assert lanz.get("/api/publicos").json()[0]["plazas"] == 1 and entra(lanz) == 200
+    assert bea.get("/api/publicos").json()[0]["plazas"] == 0 and entra(bea) == 409
+    assert bea.get("/api/lockes").json() == []                      # sin plaza no se queda dentro a medias
+    assert m.mete(eva_id, False) == 200
+    assert eva.get("/api/publicos").json() == [] and entra(eva) == 404          # a quien sacan no vuelve solo
+    assert entra(bea) == 200 and m.mete(eva_id) == 200 and publico(False) == 200
+    assert m.db.todo("SELECT * FROM vetados") == [] and cuenta("luis")[0].get("/api/publicos").json() == []
+
+
+def test_locke_publico_con_una_sola_rom(m):
+    n = m.jefe.post("/api/lockes", json=dict(nombre="Abierto", desde_bolas=True, publico=True)).json()["id"]
+    assert m.ana.get("/api/publicos").json() == []                  # sin ROM todavía no se ofrece
+    m.jefe.put(f"/api/lockes/{n}/parche", content=b"SLKP1\nx", headers={"X-Base": "a" * 64, "X-Final": "b" * 64, "X-Tam": "5"})
+    assert m.ana.get("/api/publicos").json() == [dict(id=n, nombre="Abierto", jugadores=1, plazas=None)]
+    assert m.ana.post(f"/api/lockes/{n}/unirse", json={}).status_code == 200
+
+
+def test_borrar_lockes(m, monkeypatch, capsys):
+    from servidor import gestion
+    dos = m.jefe.post("/api/lockes", json=dict(nombre="Bueno", desde_bolas=True)).json()["id"]
+    for n, l in enumerate((m.id, dos)):
+        m.jefe.post(f"/api/lockes/{l}/miembros", json=dict(usuario=m.ana_id, dentro=True))
+        m.jefe.post(f"/api/lockes/{l}/roms", content=b"SLKP1\n" + bytes([n]), headers={"X-Base": "a" * 64, "X-Final": f"{n:064x}", "X-Tam": "5"})
+        m.lanz.post(f"/api/cliente/lockes/{l}/datos", json=envio(sucesos=[salvaje(), dict(tipo="muerte", mapa=33, mon=mon("0000000b"), rival=16)]))
+        t = m.lanz.post(f"/api/cliente/lockes/{l}/partida", json={}).json()["turno"]
+        assert m.lanz.put(f"/api/cliente/lockes/{l}/partida/sav", content=bytes(512 * 1024), headers={"X-Turno": t}).status_code == 200
+    ficheros = lambda: [len(list((m.dir / x).iterdir())) for x in ("parches", "partidas")]
+    quedan = lambda: [f["id"] for f in m.db.todo("SELECT id FROM lockes ORDER BY id")]
+    monkeypatch.setenv("SINCROLOCKE_DATOS", str(m.dir))
+
+    def borra(respuesta, *ids):
+        monkeypatch.setattr("sys.argv", ["gestion", "borrar-lockes", *map(str, ids)])
+        monkeypatch.setattr("builtins.input", lambda _: respuesta)
+        try:
+            gestion.main()
+        except SystemExit:
+            return False
+        return True
+    antes = m.jefe.get(f"/api/lockes/{dos}").json()
+    assert ficheros() == [2, 2] and not borra("sí", m.id) and not borra("BORRAR", m.id, 99) and not borra("BORRAR", "x") and quedan() == [m.id, dos]
+    assert borra("BORRAR", m.id) and quedan() == [dos] and ficheros() == [1, 1]
+    assert "Prueba: 2 jugadores, 1 encuentros, 1 muertes, 1 copias" in capsys.readouterr().out
+    assert m.jefe.get(f"/api/lockes/{m.id}").status_code == 404 and m.manda(envio()).status_code == 404
+    assert m.jefe.get(f"/api/lockes/{dos}").json() == antes and len(antes["muertes"]) == len(antes["encuentros"]) == 1
+    for t in ("historial", "muertes", "encuentros"):                # lo del que queda sigue protegido
+        with pytest.raises(sqlite3.IntegrityError), m.db.tx() as c:
+            c.execute(f"DELETE FROM {t}")
+    assert borra("BORRAR", dos) and quedan() == [] and ficheros() == [0, 0]
+    assert m.jefe.post("/api/lockes", json=dict(nombre="Nuevo", desde_bolas=True)).json()["id"] == dos + 1      # los números no se repiten

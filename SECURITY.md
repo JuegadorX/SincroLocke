@@ -5,14 +5,14 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 ## Servidor
 
 - Escucha solo en `127.0.0.1`. El HTTPS lo pone Tailscale Funnel, sin abrir puertos en el router.
-- Cualquiera puede crear una cuenta, pero nunca de administrador, y no ve ningún locke hasta que el administrador la añade. Hay un límite de cuentas nuevas por conexión y un máximo de 200 en total.
+- Cualquiera puede crear una cuenta, pero nunca de administrador, y solo puede entrar en los lockes que el administrador marque como públicos. En los demás la tiene que añadir él. De un locke público, antes de entrar solo se ven el nombre, cuántos juegan y las plazas. A quien saca el administrador no se le deja volver. Hay un límite de cuentas nuevas por conexión y un máximo de 200 en total.
 - Las contraseñas se guardan con scrypt. De las sesiones y los tokens solo se guarda la huella SHA-256.
 - La cookie es `__Host-`, `HttpOnly`, `Secure` y `SameSite=Strict`. Todo lo que modifica algo exige además una cabecera propia y el mismo origen.
 - El token del lanzador y de la versión de navegador no sirve para entrar en la web, ni al revés. Un jugador solo puede leer su propia partida y escribir sus propios datos. Cada cuenta puede tener cinco dispositivos con la sesión abierta; el sexto cierra la más antigua.
 - Las partidas sincronizadas ocupan como mucho 12 MB por archivo y se guardan como datos: el servidor no las abre ni las interpreta. Solo puede escribir el último dispositivo que abrió la partida.
 - Hay límite de intentos por dirección y por cuenta, y límites de tamaño y frecuencia en los envíos.
 - Todo lo recibido se valida campo a campo. La web nunca interpreta como HTML lo que escriben los jugadores, y una CSP estricta bloquea cualquier script ajeno. Solo `/jugar/` permite además WebAssembly, que es lo que necesita el emulador.
-- El historial es de solo añadir: la propia base de datos rechaza cambios y borrados.
+- El historial es de solo añadir: la propia base de datos rechaza cambios y borrados. Un locke entero solo se borra con `sincrolocke-gestion` y permisos de root en la máquina, nunca desde la web.
 - El servicio corre con un usuario sin privilegios y aislado por systemd. Solo puede escribir en su carpeta de datos.
 
 ## Lanzador

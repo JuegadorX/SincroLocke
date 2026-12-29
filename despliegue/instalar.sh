@@ -40,7 +40,7 @@ printf 'SINCROLOCKE_HOSTS=%s\nSINCROLOCKE_PUERTO=%s\n' "$host" "$puerto" > /etc/
 install -m 644 "$aqui/despliegue/sincrolocke.service" /etc/systemd/system/sincrolocke.service
 cat > /usr/local/bin/sincrolocke-gestion <<'G'
 #!/bin/sh
-# sudo sincrolocke-gestion crear-admin NOMBRE | clave NOMBRE | borrar NOMBRE
+# sudo sincrolocke-gestion crear-admin NOMBRE | clave NOMBRE | borrar NOMBRE | borrar-lockes NÚMERO...
 cd /opt/sincrolocke && exec runuser -u sincrolocke -- env SINCROLOCKE_DATOS=/var/lib/sincrolocke PYTHONDONTWRITEBYTECODE=1 venv/bin/python -m servidor.gestion "$@"
 G
 chmod 755 /usr/local/bin/sincrolocke-gestion

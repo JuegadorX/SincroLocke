@@ -182,7 +182,7 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse(dict(token=abrir(u["id"], "cliente", 90), nombre=u["nombre"]))
 
     async def registro(req):
-        """Abierto a cualquiera, pero una cuenta nueva no ve nada hasta que el administrador la mete en un locke."""
+        """Abierto a cualquiera, pero una cuenta nueva solo ve los lockes públicos. En los demás la tiene que meter el administrador."""
         d = v.dic(await cuerpo(req, 4096), dict(usuario=v.usuario, clave=v.clave))
         if not lim_registro.permite(ip(req)):
             raise HTTPException(429, "Demasiadas cuentas nuevas desde tu conexión. Prueba dentro de una hora.")
@@ -230,11 +230,41 @@ def crear_app(carpeta, hosts=()):
             todos = u["admin"] and "authorization" not in req.headers
             return JSONResponse(db.todo(LISTA, u["id"], bool(todos), u["id"]))
         u = quien(req, admin=True)
-        d = v.dic(await cuerpo(req, 4096), dict(nombre=lambda x: v.texto(x.strip() if type(x) is str else x, 40, 1), desde_bolas=v.booleano))
+        d = v.dic(await cuerpo(req, 4096), dict(nombre=lambda x: v.texto(x.strip() if type(x) is str else x, 40, 1), desde_bolas=v.booleano, publico=v.booleano), ("publico",))
         with db.tx() as c:
-            n = c.execute("INSERT INTO lockes(nombre,desde_bolas,creado) VALUES(?,?,?)", (d["nombre"], d["desde_bolas"], int(time.time()))).lastrowid
+            n = c.execute("SELECT COALESCE(max(id),0)+1 n FROM (SELECT id FROM lockes UNION SELECT locke FROM borrados)").fetchone()["n"]
+            c.execute("INSERT INTO lockes(id,nombre,desde_bolas,publico,creado) VALUES(?,?,?,?,?)", (n, d["nombre"], d["desde_bolas"], d.get("publico", False), int(time.time())))
             c.execute("INSERT INTO miembros VALUES(?,?)", (n, u["id"]))
         return JSONResponse(dict(id=n))
+
+    # Lockes públicos a los que esta cuenta puede entrar sola. `plazas` va vacío si todos juegan la misma ROM.
+    PUBLICOS = ("SELECT l.id,l.nombre,(SELECT count(*) FROM miembros WHERE locke=l.id) jugadores,"
+                "CASE WHEN l.parche IS NULL THEN (SELECT count(*) FROM roms WHERE locke=l.id AND (usuario IS NULL OR usuario=?1)) END plazas "
+                "FROM lockes l WHERE l.publico AND (l.parche IS NOT NULL OR EXISTS(SELECT 1 FROM roms WHERE locke=l.id)) "
+                "AND l.id NOT IN (SELECT locke FROM miembros WHERE usuario=?1) AND l.id NOT IN (SELECT locke FROM vetados WHERE usuario=?1) ORDER BY l.id DESC")
+
+    async def publicos(req):
+        return JSONResponse(db.todo(PUBLICOS, cualquiera(req)["id"]))
+
+    async def unirse(req):
+        u, n = cualquiera(req), req.path_params["id"]
+        with db.tx() as c:
+            l = next((f for f in c.execute(PUBLICOS, (u["id"],)) if f["id"] == n), None)
+            if not l:
+                raise HTTPException(404, "Ese locke no existe")
+            c.execute("INSERT INTO miembros VALUES(?,?)", (n, u["id"]))
+            repartir(c, n)
+            if l["plazas"] is not None and not c.execute("SELECT 1 FROM roms WHERE locke=? AND usuario=?", (n, u["id"])).fetchone():
+                raise HTTPException(409, "No quedan plazas en este locke. Avisa al administrador.")
+        avisar(n, [])
+        return JSONResponse({})
+
+    async def publico(req):
+        l = el_locke(req, quien(req, admin=True))
+        d = v.dic(await cuerpo(req, 4096), dict(publico=v.booleano))
+        with db.tx() as c:
+            c.execute("UPDATE lockes SET publico=? WHERE id=?", (d["publico"], l["id"]))
+        return JSONResponse({})
 
     async def recibir(req, guardar):
         """Guarda un parche subido. `guardar(c, d)` lo apunta dentro de una transacción y devuelve los ficheros que sobran."""
@@ -338,7 +368,7 @@ def crear_app(carpeta, hosts=()):
         l = el_locke(req, quien(req, admin=True))
         if req.method == "GET":
             return JSONResponse(dict(
-                comun=bool(l["parche"]), libres=db.uno("SELECT count(*) n FROM roms WHERE locke=? AND usuario IS NULL", l["id"])["n"],
+                comun=bool(l["parche"]), publico=bool(l["publico"]), libres=db.uno("SELECT count(*) n FROM roms WHERE locke=? AND usuario IS NULL", l["id"])["n"],
                 cuentas=db.todo("SELECT id,nombre,EXISTS(SELECT 1 FROM miembros WHERE locke=? AND usuario=usuarios.id) dentro,"
                                 "EXISTS(SELECT 1 FROM roms WHERE locke=? AND usuario=usuarios.id) rom FROM usuarios ORDER BY nombre", l["id"], l["id"])))
         d = v.dic(await cuerpo(req, 4096), dict(usuario=v.rango(1, 2**53), dentro=v.booleano))
@@ -346,6 +376,7 @@ def crear_app(carpeta, hosts=()):
             if not c.execute("SELECT 1 FROM usuarios WHERE id=?", (d["usuario"],)).fetchone():
                 raise HTTPException(404, "Esa cuenta no existe")
             c.execute("INSERT OR IGNORE INTO miembros VALUES(?,?)" if d["dentro"] else "DELETE FROM miembros WHERE locke=? AND usuario=?", (l["id"], d["usuario"]))
+            c.execute("DELETE FROM vetados WHERE locke=? AND usuario=?" if d["dentro"] else "INSERT OR IGNORE INTO vetados VALUES(?,?)", (l["id"], d["usuario"]))
             if not d["dentro"]:                # si no llegó a jugar, su ROM queda libre para otro
                 c.execute("UPDATE roms SET usuario=NULL WHERE locke=? AND usuario=? AND usuario NOT IN (SELECT usuario FROM jugadores WHERE locke=?)", (l["id"], d["usuario"], l["id"]))
             repartir(c, l["id"])
@@ -531,6 +562,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
         Route("/api/lanzador", lanzador),
+        Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),

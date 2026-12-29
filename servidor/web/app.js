@@ -25,7 +25,7 @@ async function api(ruta, datos, extra) {
   return d;
 }
 
-const mostrar = (...x) => vista.replaceChildren(...x.filter(Boolean));
+const mostrar = (...x) => vista.replaceChildren(...x.flat().filter(Boolean));
 const formulario = (campos, boton, hacer) => {
   const err = h("p.error", { role: "alert" }), b = h("button.principal", { type: "submit" }, boton);
   return h("form.panel", { onsubmit: async ev => {
@@ -61,20 +61,47 @@ function pantallaEntrar(nueva = location.hash.startsWith("#invitacion")) {
 }
 
 // --- lista de lockes ---
-async function pantallaLockes() {
-  const l = await api("/lockes");
-  mostrar(
-    h("h1", {}, "Lockes"),
-    l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
-      h("span.suave", {}, !x.final_sha && !x.roms ? "Falta la ROM" : x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`)))))
-      : h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
-    h("section.panel", {}, h("h2", {}, "Cómo jugar"),
-      h("p", {}, h("a.boton", { href: "/jugar/" }, "Jugar en el navegador")),
-      h("p.suave", {}, "Vale para iPhone, Android y ordenador: solo necesitas tu HeartGold original. O juega en Windows con melonDS:"),
+const cuantos = n => n === 1 ? "1 jugador" : `${n} jugadores`;
+const plazas = n => n === null ? "" : n === 0 ? " · No quedan plazas" : n === 1 ? " · Queda 1 plaza" : ` · Quedan ${n} plazas`;
+let ahoraNo = false;                       // ha dicho que no a la pregunta: el locke público sigue en la lista
+
+function invitacion(p, grande) {
+  const err = h("p.error", { role: "alert" }), b = h("button.principal", { disabled: p.plazas === 0, onclick: async () => {
+    err.textContent = ""; b.disabled = true;
+    try { await api(`/lockes/${p.id}/unirse`, {}); await pantallaLockes(p.nombre); }
+    catch (e) { err.textContent = e.message; b.disabled = false; }
+  } }, grande ? "Sí, entrar" : "Entrar en este locke");
+  return h("section.panel", {}, h(grande ? "h1" : "h2", {}, grande ? `¿Quieres entrar en ${p.nombre}?` : p.nombre),
+    h("p.suave", {}, `Locke público · ${cuantos(p.jugadores)}${plazas(p.plazas)}`), err,
+    h("div.fila.botones", {}, b, grande && h("button", { onclick: () => { ahoraNo = true; pantallaLockes(); } }, "Ahora no")));
+}
+
+const comoJugar = () => h("section.caja", {}, h("h2", {}, "Cómo jugar"), h("p.suave", {}, "Elige uno de los dos caminos. Puedes cambiar cuando quieras: tu partida pasa de uno a otro, pero guarda antes desde el menú del juego."),
+  h("div.caminos", {},
+    h("section.panel", {}, h("h3", {}, "En Windows, con melonDS"), h("p.suave", {}, "Instalas el emulador en tu ordenador y lo abres con nuestro lanzador."),
       h("ol.pasos", {},
-        h("li", {}, "Descarga el ", h("a", { href: "/api/lanzador" }, "lanzador de Sincrolocke"), " y ten a mano ", h("a", { href: "https://melonds.kuribo64.net/", rel: "noopener", target: "_blank" }, "melonDS"), " y tu HeartGold original."),
-        h("li", {}, "Entra en el lanzador con esta misma cuenta. Si te pide la dirección de la web, es ", h("b", {}, location.origin), "."),
-        h("li", {}, "Elige el locke y pulsa «Jugar». Él prepara la ROM y envía tus datos mientras juegas."))),
+        h("li", {}, "Descarga el lanzador y melonDS. Pon el lanzador en una carpeta para él."),
+        h("li", {}, "Abre el lanzador y entra con esta misma cuenta."),
+        h("li", {}, "Elige el locke, indica dónde están melonDS y tu HeartGold en español (.nds) y pulsa «Jugar».")),
+      h("div.fila.botones", {}, h("a.boton", { href: "/api/lanzador" }, "Descargar el lanzador"), h("a.boton.claro", { href: "https://melonds.kuribo64.net/downloads.php", rel: "noopener", target: "_blank" }, "Descargar melonDS"))),
+    h("section.panel", {}, h("h3", {}, "En el navegador"), h("p.suave", {}, "iPhone, Android u ordenador, sin instalar ningún emulador."),
+      h("ol.pasos", {},
+        h("li", {}, "Pulsa el botón de abajo. En iPhone, ábrelo con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
+        h("li", {}, "Entra con esta misma cuenta."),
+        h("li", {}, "Elige tu HeartGold en español (.nds), que no sale de tu dispositivo, y pulsa «Jugar».")),
+      h("div.fila.botones", {}, h("a.boton", { href: "/jugar/" }, "Jugar en el navegador")))));
+
+async function pantallaLockes(dentro) {
+  const mio = turno, [l, pub] = await Promise.all([api("/lockes"), api("/publicos")]);
+  if (mio !== turno) return;
+  if (!l.length && pub.length && !ahoraNo) return mostrar(h("div.estrecho", {}, pub.map(p => invitacion(p, true))));
+  mostrar(
+    h("h1", {}, dentro ? `Ya estás en ${dentro}` : "Lockes"),
+    l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
+      h("span.suave", {}, !x.final_sha && !x.roms ? "Falta la ROM" : cuantos(x.jugadores))))))
+      : !pub.length && h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
+    pub.filter(p => !l.some(x => x.id === p.id)).map(p => invitacion(p)),
+    comoJugar(),
     yo.admin && nuevoLocke(l.filter(x => !x.final_sha && !x.roms)));
 }
 
@@ -102,11 +129,12 @@ function nuevoLocke(sinRom) {
     h("div.fila", {}, campo("HeartGold original", { type: "file", name: "a", accept: ".nds" }), campo("HeartGold randomizadas", { type: "file", name: "b", accept: ".nds", multiple: true })),
     h("small", {}, "Elige una randomizada por jugador y cada uno recibirá la suya al azar. Si eliges solo una, todos jugarán la misma."),
     h("small", {}, "Las ROM no salen de tu ordenador: solo se suben las diferencias con la original. Cada jugador las aplica sobre su propia HeartGold."),
-    h("label.casilla", {}, h("input", { type: "checkbox", name: "bolas", checked: true }), "Los encuentros cuentan solo desde que el jugador tiene Poké Balls")],
+    h("label.casilla", {}, h("input", { type: "checkbox", name: "bolas", checked: true }), "Los encuentros cuentan solo desde que el jugador tiene Poké Balls"),
+    h("label.casilla", {}, h("input", { type: "checkbox", name: "publico" }), "Público: quien tenga cuenta puede entrar sin que le añadas")],
     "Crear locke", async (f, estado) => {
       const b = f.getAll("b");
       id ??= sinRom.find(x => x.nombre === f.get("nombre").trim() && !!x.desde_bolas === f.has("bolas"))?.id
-        ?? (await api("/lockes", { nombre: f.get("nombre"), desde_bolas: f.has("bolas") })).id;
+        ?? (await api("/lockes", { nombre: f.get("nombre"), desde_bolas: f.has("bolas"), publico: f.has("publico") })).id;
       await subirRoms(id, f.get("a"), b, estado, b.length === 1);
       location.hash = "locke=" + id;
     });
@@ -115,9 +143,14 @@ function nuevoLocke(sinRom) {
 // --- quién está en el locke ---
 async function verMiembros() {
   const id = datos.locke.id, err = h("p.error", { role: "alert" });
-  const { cuentas, libres, comun } = await api(`/lockes/${id}/miembros`);
+  const { cuentas, libres, comun, publico } = await api(`/lockes/${id}/miembros`);
   const sin = cuentas.filter(u => u.dentro && !u.rom).length;
   ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, "Jugadores del locke"),
+    h("label.casilla", {}, h("input", { type: "checkbox", checked: publico, onchange: async ev => {
+      const c = ev.target; err.textContent = ""; c.disabled = true;
+      try { await api(`/lockes/${id}/publico`, { publico: c.checked }); } catch (e) { c.checked = !c.checked; err.textContent = e.message; }
+      c.disabled = false;
+    } }), h("span", {}, h("b", {}, "Locke público"), h("br"), h("small", {}, "Quien tenga cuenta puede entrar solo mientras queden ROM. Si sacas a alguien, no podrá volver sin ti."))),
     h("p.suave", {}, "Marca quién juega. Solo ellos podrán ver el locke y enviar su partida."),
     h("div.miembros", {}, cuentas.map(u => h("label.casilla", {}, h("input", { type: "checkbox", checked: !!u.dentro, onchange: async ev => {
       const c = ev.target; err.textContent = ""; c.disabled = true;
@@ -291,7 +324,7 @@ async function pantallaLocke(id) {
 async function pintar() {
   turno++; directo?.close(); directo = null; datos = null;
   $("#cabecera").replaceChildren(h("a.marca", { href: "#" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), h("span.hueco", {}),
-    ...(yo ? [h("span.suave", {}, yo.nombre), h("button.liso", { onclick: async () => { await api("/salir", {}); yo = null; pintar(); } }, "Salir")] : []));
+    ...(yo ? [h("span.suave", {}, yo.nombre), h("button.liso", { onclick: async () => { await api("/salir", {}); yo = null; ahoraNo = false; pintar(); } }, "Salir")] : []));
   if (!yo) return pantallaEntrar();
   const id = Number(new URLSearchParams(location.hash.slice(1)).get("locke"));
   try { await (id ? pantallaLocke(id) : pantallaLockes()); }

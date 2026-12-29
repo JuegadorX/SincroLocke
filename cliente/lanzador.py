@@ -223,7 +223,7 @@ class Ventana(tk.Tk):
             self.lockes = l
             for x in l:
                 self.tarjeta(lista, x)
-            self.decir("" if l else "Todavía no estás en ningún locke. Pide al administrador que te añada y pulsa Actualizar.")
+            self.decir("" if l else "Todavía no estás en ningún locke. Entra en uno desde la web y pulsa Actualizar.")
             if l:
                 self.decir("Comprobando tus partidas…")
                 self.fondo(lambda: subir_partidas(self.srv, l, self.a.get("melonds"), self.a["usuario"]), subidas)

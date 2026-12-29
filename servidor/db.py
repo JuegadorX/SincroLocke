@@ -1,6 +1,6 @@
 """SQLite. El historial es de solo añadir: lo imponen disparadores de la propia base de datos."""
 import os, sqlite3, threading
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 ESQUEMA = """
 CREATE TABLE IF NOT EXISTS usuarios(
@@ -11,7 +11,8 @@ CREATE TABLE IF NOT EXISTS sesiones(
   tipo TEXT NOT NULL CHECK(tipo IN('web','cliente')), caduca INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lockes(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, desde_bolas INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL,
-  parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER, gen INTEGER);
+  parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER, gen INTEGER,
+  publico INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER,
@@ -19,6 +20,10 @@ CREATE TABLE IF NOT EXISTS jugadores(
 CREATE TABLE IF NOT EXISTS miembros(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   PRIMARY KEY(locke, usuario));
+CREATE TABLE IF NOT EXISTS vetados(           -- a quien saca el administrador: no puede volver por su cuenta a un locke público
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  PRIMARY KEY(locke, usuario));
+CREATE TABLE IF NOT EXISTS borrados(locke INTEGER PRIMARY KEY);   -- su número no se reutiliza: los jugadores aún tienen esa carpeta
 CREATE TABLE IF NOT EXISTS roms(              -- lockes con una ROM distinta por jugador; usuario vacío = sin repartir
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER REFERENCES usuarios(id),
   parche TEXT NOT NULL, parche_sha TEXT NOT NULL, base_sha TEXT NOT NULL, final_sha TEXT NOT NULL, final_tam INTEGER NOT NULL, gen INTEGER,
@@ -76,8 +81,10 @@ class Base:
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
             c.execute("DROP TABLE IF EXISTS invitaciones")
-            if "gen" not in [f["name"] for f in c.execute("PRAGMA table_info(lockes)")]:
-                c.execute("ALTER TABLE lockes ADD COLUMN gen INTEGER")
+            hay = [f["name"] for f in c.execute("PRAGMA table_info(lockes)")]
+            for col, tipo in (("gen", "INTEGER"), ("publico", "INTEGER NOT NULL DEFAULT 0")):
+                if col not in hay:
+                    c.execute(f"ALTER TABLE lockes ADD COLUMN {col} {tipo}")
 
     @contextmanager
     def tx(self):
@@ -89,6 +96,26 @@ class Base:
                 self.con.execute("ROLLBACK")
                 raise
             self.con.execute("COMMIT")
+
+    def borrar_lockes(self, ids):
+        """Borra lockes enteros, con su historial. Solo se usa desde gestion.py: la web no puede."""
+        sobran, en = [], f"IN ({','.join('?' * len(ids))})"
+        with self.tx() as c:
+            sobran += [("parches", f[0]) for f in c.execute(f"SELECT parche FROM lockes WHERE id {en} AND parche IS NOT NULL UNION SELECT parche FROM roms WHERE locke {en}", (*ids, *ids))]
+            sobran += [("partidas", f[0]) for f in c.execute(f"SELECT fichero FROM partidas WHERE locke {en}", ids)]
+            # Los disparadores que protegen el historial se quitan y se vuelven a poner dentro de la misma transacción
+            guardas = c.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE '%no_borra'").fetchall()
+            for g in guardas:
+                c.execute(f"DROP TRIGGER {g['name']}")
+            for t in ("historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
+                c.execute(f"DELETE FROM {t} WHERE locke {en}", ids)
+            c.execute(f"INSERT INTO borrados SELECT id FROM lockes WHERE id {en}", ids)
+            c.execute(f"DELETE FROM lockes WHERE id {en}", ids)
+            for g in guardas:
+                c.execute(g["sql"])
+        for x in sobran:
+            with suppress(OSError):
+                os.remove(os.path.join(self.carpeta, *x))
 
     def todo(self, sql, *a):
         with self.cerrojo:

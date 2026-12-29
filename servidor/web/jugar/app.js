@@ -47,14 +47,14 @@ function pantallaEntrar(motivo) {
   } }, h("h1", {}, "Entra con tu cuenta"), h("p.suave", {}, "La misma que usas en la web del grupo."),
     campo("Usuario", { name: "usuario", autocomplete: "username", autocapitalize: "none", spellcheck: false, maxLength: 20 }),
     campo("Contraseña", { type: "password", name: "clave", autocomplete: "current-password", maxLength: 200 }), err, b),
-    h("p.suave", {}, "¿Aún no tienes cuenta? ", h("a", { href: "/#invitacion" }, "Créala en la web"), " y avisa al administrador para que te añada."));
+    h("p.suave", {}, "¿Aún no tienes cuenta? ", h("a", { href: "/#invitacion" }, "Créala en la web"), "."));
 }
 
 // --- lockes ---
 async function pantallaLockes() {
   mostrar(cabecera(), h("p.suave", {}, "Cargando…"));
-  let l;
-  try { l = await pedir("/lockes", { token: sesion.token }); }
+  let l, pub;
+  try { [l, pub] = await Promise.all(["/lockes", "/publicos"].map(r => pedir(r, { token: sesion.token }))); }
   catch (e) {
     if (e instanceof Rechazado && e.codigo === 401) { await borrar("sesion"); sesion = null; return pantallaEntrar("Tu sesión ha caducado o la has abierto en más de cinco dispositivos."); }
     return mostrar(cabecera(), h("section.panel", {}, h("h1", {}, "No llego al servidor"), h("p", {}, e.message), h("button.principal", { onclick: pantallaLockes }, "Probar otra vez")));
@@ -62,7 +62,17 @@ async function pantallaLockes() {
   const tarjetas = await Promise.all(l.map(tarjeta));
   mostrar(cabecera(h("span.suave", {}, sesion.nombre), h("button.liso", { onclick: async () => { await borrar("sesion"); sesion = null; pantallaEntrar(); } }, "Salir")),
     h("h1", {}, "Tus lockes"),
-    tarjetas.length ? tarjetas : h("section.panel", {}, h("p", {}, `Aún no estás en ningún locke. Dile al administrador que tu usuario es «${sesion.nombre}».`), h("button", { onclick: pantallaLockes }, "Volver a mirar")));
+    tarjetas, pub.map(invitacion),
+    !tarjetas.length && !pub.length && h("section.panel", {}, h("p", {}, `Aún no estás en ningún locke. Dile al administrador que tu usuario es «${sesion.nombre}».`), h("button", { onclick: pantallaLockes }, "Volver a mirar")));
+}
+
+function invitacion(p) {
+  const err = h("p.error", { role: "alert" }), b = h("button.principal", { disabled: p.plazas === 0, onclick: async () => {
+    err.textContent = ""; b.disabled = true;
+    try { await pedir(`/lockes/${p.id}/unirse`, { token: sesion.token, datos: {} }); return pantallaLockes(); }
+    catch (e) { err.textContent = e.message; b.disabled = false; }
+  } }, "Sí, entrar");
+  return h("section.panel", {}, h("h2", {}, `¿Quieres entrar en ${p.nombre}?`), p.plazas === 0 && h("p.suave", {}, "No quedan plazas."), err, b);
 }
 
 async function tarjeta(l) {
