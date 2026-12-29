@@ -171,3 +171,24 @@ def test_eligen_igual_la_partida_que_gana():
                        input=json.dumps(dict(casos=casos, savs=[base64.b64encode(s).decode() for s in savs])))
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [[gana_local(*c) for c in casos], [list(leer_partida(s)) for s in savs]]
+
+
+RECORTADA = """
+const { default: DS } = await import(process.argv[1]);
+const M = await DS({ print() {}, printErr() {} }), rom = new Uint8Array(0x81E0), v = new DataView(rom.buffer);
+[[0x20, 0x4000], [0x24, 0x2000000], [0x28, 0x2000000], [0x2C, 0x200], [0x30, 0x8000], [0x34, 0x2380000], [0x38, 0x2380000], [0x3C, 0x200]].forEach(([a, x]) => v.setUint32(a, x, true));
+rom.set(new TextEncoder().encode("PRUEBA\\0\\0\\0\\0\\0\\0IPKS01")); v.setUint32(0x4000, 0xE7FFDEFF, true); v.setUint32(0x4004, 0xE7FFDEFF, true);
+rom.fill(7, 0x8000);
+M.HEAPU8.set(rom, M._memoria_rom(rom.length));
+if (M._arrancar(48000)) throw Error("no arranca");
+const r = M._memoria_ram() + 0x380000;
+console.log(JSON.stringify([...M.HEAPU8.subarray(r + 0x1DC, r + 0x200)]));
+"""
+
+
+def test_leer_pasado_el_final_de_la_rom():
+    """El randomizador recorta la ROM y el juego lee en bloques de 512 bytes: lo que falta es 0xFF, no un cierre."""
+    ds = "file:///" + os.path.join(WEB, "emu", "ds.js").replace("\\", "/")
+    r = subprocess.run(["node", "--input-type=module", "-e", RECORTADA, ds], capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr[-600:]
+    assert json.loads(r.stdout) == [7] * 4 + [0xFF] * 32

@@ -1,3 +1,16 @@
+diff --git a/desmume/src/ROMReader.cpp b/desmume/src/ROMReader.cpp
+index 0a51dac..6f78f24 100644
+--- a/desmume/src/ROMReader.cpp
++++ b/desmume/src/ROMReader.cpp
+@@ -120,7 +120,7 @@ int STDROMReaderRead(void * file, void * buffer, u32 size)
+ 	int pos = ((STDROMReaderData*)file)->pos;
+ 	int read = size;
+ 	if (pos + read > romLen)  {
+-		read = romLen - pos;
++		read = pos < romLen ? romLen - pos : 0;
+ 	}
+ 	memcpy(buffer,romBuffer + pos, read);
+ 	((STDROMReaderData*)file)->pos += read;
 diff --git a/desmume/src/mc.cpp b/desmume/src/mc.cpp
 index 2cd4273..b19e679 100644
 --- a/desmume/src/mc.cpp
