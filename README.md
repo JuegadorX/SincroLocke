@@ -106,6 +106,7 @@ python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --ad
 | Cargar un estado del emulador | Aviso: el reloj del juego retrocede. Seguir desde el autoguardado no cuenta |
 | Usar a un Pokémon muerto | Aviso |
 | Capturar un segundo Pokémon en la ruta | Aviso |
+| El primero de la ruta es de una línea evolutiva que ya tenía | Puede saltárselo sin aviso: cuenta el siguiente. Si lo captura, cuenta ese |
 | Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |
 | Trucos de melonDS activados | Aviso |
 | Quedarse sin internet | Se guarda todo y se envía al volver la conexión |

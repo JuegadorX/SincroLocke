@@ -229,7 +229,7 @@ function anular(tipo, id) {
 }
 
 function tarjetaJugador(j) {
-  const e = j.estado, avisos = datos.historial.filter(x => x.usuario === j.id && x.tipo.startsWith("aviso_")).length;
+  const e = j.estado, avisos = datos.historial.filter(x => x.usuario === j.id && esAviso(x)).length;
   const n = datos.muertes.filter(x => x.usuario === j.id).length;
   return h("section.panel.jugador", {},
     h("div.fila.entre", {}, h("h2", {}, h("span.punto" + (j.conectado ? ".si" : ""), { title: j.conectado ? "Jugando ahora" : "Desconectado" }), j.nombre),
@@ -245,14 +245,15 @@ function tarjetaJugador(j) {
 function rutas() {
   const orden = [...new Set(datos.encuentros.map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
   if (!orden.length) return h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno.");
-  return h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Ruta"), datos.jugadores.map(j => h("th", {}, j.nombre)))),
+  return h("div.caja", {}, h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Ruta"), datos.jugadores.map(j => h("th", {}, j.nombre)))),
     h("tbody", {}, orden.map(l => h("tr", {}, h("th", { scope: "row" }, lugar(l)), datos.jugadores.map(j => {
       const e = datos.encuentros.find(x => x.lugar === l && x.usuario === j.id);
       if (!e) return h("td", {}, h("span.suave", {}, "Sin encuentro"));
-      const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", "No capturado"];
+      const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", e.repetido ? "Repetido, puede pasar" : "No capturado"];
+      const s = datos.saltados.filter(x => x.lugar === l && x.usuario === j.id).map(x => especie(x.especie));
       return h("td", {}, h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny),
-        h("span", {}, h("b", {}, especie(e.especie)), h("small" + (cl && "." + cl), {}, `Nv. ${e.nivel} · ${t}`)), anular("encuentro", e.id)));
-    }))))));
+        h("span", {}, h("b", {}, especie(e.especie)), h("small" + (cl && "." + cl), {}, `Nv. ${e.nivel} · ${t}`), s.length > 0 && h("small", {}, `Saltó a ${s.join(" y a ")}, repetido`)), anular("encuentro", e.id)));
+    })))))), h("p.suave", {}, "Cuenta el primero de cada ruta. Si ya tenías uno de su línea evolutiva, puedes pasar y cuenta el siguiente."));
 }
 
 const cajasVistas = new Map();
@@ -276,7 +277,8 @@ function cajas() {
 
 const FRASE = {
   empieza: d => `empieza su partida como ${d.nombre}`,
-  encuentro: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}`,
+  encuentro: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}${d.tenia ? `. Está repetido (ya tenía a ${especie(d.tenia)}), así que puede pasar al siguiente` : ""}`,
+  repetido: d => `se ha saltado a ${especie(d.especie)} en ${lugar(d.lugar)} porque ya tenía a ${especie(d.tenia)}` + (d.cual ? ` y ha capturado al siguiente, ${especie(d.cual)}. Es válido: lo confirma ${d.por}` : ". Cuenta el siguiente"),
   captura: d => `captura a ${especie(d.especie)} en ${lugar(d.lugar)}`,
   muerte: d => `pierde a ${d.mote || especie(d.especie)} (${especie(d.especie)}, nivel ${d.nivel}) en ${lugar(d.lugar)}${d.rival ? ` contra ${especie(d.rival)}` : ""}`,
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
@@ -288,8 +290,14 @@ const FRASE = {
   aviso_captura_extra: d => `ha capturado en ${lugar(d.lugar)} un Pokémon que no era el primero`,
   aviso_trucos: () => "tiene activados los trucos de melonDS",
 };
+const aclarado = x => datos.historial.some(y => y.tipo === "repetido" && y.datos.aviso === x.id);
+const esAviso = x => x.tipo.startsWith("aviso_") && !aclarado(x);
+const aclarar = x => yo.admin && x.tipo === "aviso_captura_extra" && !aclarado(x) && h("button.liso", { onclick: async () => {
+  if (!confirm("¿El primero de esa ruta era de una línea evolutiva que ya tenía? El servidor lo comprobará, y quedará escrito en el historial que lo confirmas tú.")) return;
+  try { await api(`/lockes/${datos.locke.id}/repetido`, { aviso: x.id }); refrescar(); } catch (e) { alert(e.message); }
+} }, "Era un repetido");
 const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.sucesos", {}, datos.historial.map(x => h("li", {}, h("small.num", {}, cuando(x.momento)),
-  h("span" + (x.tipo.startsWith("aviso_") ? ".aviso" : ""), {}, h("b", {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos))))))
+  h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b", {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && " (aclarado: el primero era un repetido)", " ", aclarar(x))))))
   : h("p.panel.vacia", {}, "Aquí quedará escrito todo lo que pase.");
 
 const PESTANAS = { rutas: ["Rutas", rutas], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], historial: ["Historial", historial] };

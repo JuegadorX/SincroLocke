@@ -12,7 +12,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import validar as v
 from .db import Base
-from .reglas import anotar, aplicar
+from .reglas import anotar, aplicar, era_repetido
 from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
 
 log = logging.getLogger("sincrolocke")
@@ -20,7 +20,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
 LANZADOR = os.path.join(os.path.dirname(AQUI), "lanzador", "Sincrolocke.exe")
 VERSIONES = "https://github.com/JuegadorX/SincroLocke/releases/latest"
-MAPAS = json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))["mapas"]
+MAPAS, LINEAS = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas"))
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
@@ -355,7 +355,8 @@ def crear_app(carpeta, hosts=()):
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
             locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
-            encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
+            encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado,repetido FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
+            saltados=db.todo("SELECT usuario,lugar,especie,repetido FROM encuentros WHERE locke=? AND anulado=2 ORDER BY id", l["id"]),
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
 
     async def cajas(req):
@@ -399,6 +400,21 @@ def crear_app(carpeta, hosts=()):
             c.execute(f"UPDATE {tabla} SET anulado=1 WHERE id=?", (d["id"],))
             anotar(c, l["id"], f["usuario"], "anulado", dict(que=d["tipo"], especie=f["especie"], lugar=f["lugar"], por=a["nombre"], motivo=d["motivo"]), nuevos)
         avisar(l["id"], nuevos)
+        return JSONResponse({})
+
+    async def repetido(req):
+        """El administrador aclara que un aviso de segunda captura venía de saltarse un repetido. El servidor comprueba que ya lo tenía."""
+        a = quien(req, admin=True)
+        l = el_locke(req, a)
+        d = v.dic(await cuerpo(req, 4096), dict(aviso=v.rango(1, 2**53)))
+        with db.tx() as c:
+            f = c.execute("SELECT * FROM historial WHERE id=? AND locke=? AND tipo='aviso_captura_extra'", (d["aviso"], l["id"])).fetchone()
+            if not f:
+                raise HTTPException(404, "Ese aviso no existe")
+            r = era_repetido(c, l["id"], f, a["nombre"], LINEAS)
+            if type(r) is str:
+                raise HTTPException(409, r)
+        avisar(l["id"], r)
         return JSONResponse({})
 
     async def directo(req):
@@ -447,7 +463,7 @@ def crear_app(carpeta, hosts=()):
             with db.tx() as c:
                 if turno:
                     es_su_turno(c, l["id"], u["id"], turno)
-                return aplicar(c, l, u["id"], d, MAPAS)
+                return aplicar(c, l, u["id"], d, MAPAS, LINEAS)
         nuevos = await run_in_threadpool(guardar)
         if nuevos or "estado" in d or "cajas" in d:
             avisar(l["id"], nuevos)
@@ -564,7 +580,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lanzador", lanzador),
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),

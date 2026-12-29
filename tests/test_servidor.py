@@ -126,12 +126,13 @@ def test_actualizar_una_base_antigua(m):
         c.execute("DROP TABLE roms")
         c.execute("ALTER TABLE lockes DROP COLUMN gen")
         c.execute("ALTER TABLE lockes DROP COLUMN publico")
+        c.execute("ALTER TABLE encuentros DROP COLUMN repetido")
         c.execute("CREATE TABLE invitaciones(huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id))")
         c.execute("INSERT INTO invitaciones VALUES('x',1,?)", (m.ana_id,))
         c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES('mirona','x',0)")
     q = "SELECT u.nombre FROM miembros m JOIN usuarios u ON u.id=m.usuario ORDER BY 1"
     b = Base(str(m.dir))
-    assert b.todo("SELECT gen,publico FROM lockes") == [{"gen": None, "publico": 0}] and b.todo("SELECT * FROM roms") == []
+    assert b.todo("SELECT gen,publico FROM lockes") == [{"gen": None, "publico": 0}] and b.todo("SELECT * FROM roms") == [] and b.todo("SELECT repetido FROM encuentros") == []
     assert [f["nombre"] for f in b.todo(q)] == ["ana", "jefe"] and len(b.todo("SELECT * FROM historial")) == 1
     with b.tx() as c:
         c.execute("DELETE FROM miembros")
@@ -490,3 +491,68 @@ def test_borrar_lockes(m, monkeypatch, capsys):
             c.execute(f"DELETE FROM {t}")
     assert borra("BORRAR", dos) and quedan() == [] and ficheros() == [0, 0]
     assert m.jefe.post("/api/lockes", json=dict(nombre="Nuevo", desde_bolas=True)).json()["id"] == dos + 1      # los números no se repiten
+
+
+# --- repetidos: si el primero es de una línea que ya tiene, puede pasar y cuenta el siguiente ---
+# 163 Hoothoot y 164 Noctowl son de la misma línea; 161 Sentret, 16 Pidgey y 17 Pidgeotto, de otras
+
+def cruce(uid, especie, mapa=33):
+    s = salvaje(uid, mapa)
+    s["mon"]["especie"] = especie
+    return s
+
+
+def rutas(m):
+    return [(e["especie"], e["capturado"]) for e in m.ver()["encuentros"]], [(s["especie"], s["repetido"]) for s in m.ver()["saltados"]]
+
+
+def test_repetido_se_puede_saltar(m):
+    equipo = [mon(), mon("000000b1", especie=164), mon("000000b2", especie=17)]
+    m.manda(envio(equipo=equipo))
+    m.manda(envio(101, equipo=equipo, sucesos=[cruce("0000000a", 163)]))
+    assert rutas(m) == ([(163, 0)], []) and m.ver()["encuentros"][0]["repetido"] == 164
+    e = envio(102, equipo=equipo, sucesos=[cruce("0000000b", 16), cruce("0000000c", 161)])     # el segundo también lo está: vale el tercero
+    m.manda(e)
+    m.manda(e)                                                      # el mismo envío otra vez no cambia nada
+    assert rutas(m) == ([(161, 0)], [(163, 164), (16, 17)])
+    m.manda(envio(103, equipo=equipo, sucesos=[cruce("0000000d", 10), dict(tipo="captura", mapa=33, uid="0000000c")]))
+    assert rutas(m)[0] == [(161, 1)] and not [t for t in m.tipos() if t.startswith("aviso_")]
+    m.manda(envio(104, equipo=equipo, sucesos=[cruce("0000000e", 19), dict(tipo="captura", mapa=33, uid="0000000e")]))
+    assert m.tipos()[-1] == "aviso_captura_extra"
+
+
+def test_repetido_capturado_o_primero_nuevo_no_dejan_pasar(m):
+    equipo = [mon(), mon("000000b1", especie=164)]
+    m.manda(envio(equipo=equipo))
+    m.manda(envio(101, equipo=equipo, sucesos=[cruce("0000000a", 163), dict(tipo="captura", mapa=33, uid="0000000a"), cruce("0000000b", 161), dict(tipo="captura", mapa=33, uid="0000000b")]))
+    assert rutas(m) == ([(163, 1)], []) and m.tipos()[-1] == "aviso_captura_extra"
+    m.manda(envio(102, equipo=equipo, sucesos=[cruce("0000000c", 161, 34), cruce("0000000d", 16, 34)]))      # el primero no estaba repetido
+    assert (161, 0) in rutas(m)[0] and rutas(m)[1] == []
+
+
+def test_repetido_cuenta_los_muertos_y_no_los_huevos(m):
+    m.manda(envio(equipo=[mon(), mon("000000b1", especie=164, huevo=True)]))
+    m.manda(envio(101, sucesos=[dict(tipo="muerte", mapa=33, mon=mon("000000b2", especie=17, ps=0), rival=0)]))
+    m.manda(envio(102, sucesos=[cruce("0000000a", 163), cruce("0000000b", 16, 34)]))
+    assert [e["repetido"] for e in m.ver()["encuentros"]] == [None, 17]
+
+
+def test_aclarar_un_aviso_antiguo(m):
+    aclara = lambda i, quien=None: (quien or m.jefe).post(f"/api/lockes/{m.id}/repetido", json=dict(aviso=i))
+    equipo = [mon(), mon("000000b1", especie=164)]
+    m.manda(envio(equipo=equipo))
+    m.manda(envio(101, equipo=equipo, sucesos=[cruce("0000000a", 163), cruce("0000000c", 16, 34)]))
+    with m.db.tx() as c:                                            # como lo dejaba el servidor de antes
+        c.execute("UPDATE encuentros SET repetido=NULL")
+    nuevo, otro = mon("0000000b", especie=161, nivel=6, nivel_captura=4), mon("0000000d", especie=17)
+    m.manda(envio(102, equipo=[*equipo, nuevo, otro], sucesos=[cruce("0000000b", 161), dict(tipo="captura", mapa=33, uid="0000000b"), dict(tipo="captura", mapa=34, uid="0000000d")]))
+    a, b = [h["id"] for h in reversed(m.ver()["historial"]) if h["tipo"] == "aviso_captura_extra"]
+    assert aclara(a, m.ana).status_code == 403 and aclara(9999).status_code == 404 and aclara(True).status_code == 400
+    r = aclara(b)                                                   # el parecido lo consiguió después: no vale
+    assert r.status_code == 409 and "No consta" in r.json()["error"]
+    assert aclara(a).status_code == 200
+    e = next(e for e in m.ver()["encuentros"] if e["uid"] == "0000000b")
+    assert (e["especie"], e["nivel"], e["capturado"]) == (161, 4, 1) and rutas(m)[1] == [(163, 164)]
+    d = m.ver()["historial"][0]
+    assert d["tipo"] == "repetido" and d["datos"] == dict(aviso=a, lugar=e["lugar"], especie=163, tenia=164, cual=161, por="jefe")
+    assert aclara(a).status_code == 409 and len(rutas(m)[1]) == 1

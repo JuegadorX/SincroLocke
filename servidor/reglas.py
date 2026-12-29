@@ -13,7 +13,51 @@ def anotar(con, locke, usuario, tipo, datos, salida):
     salida.append(dict(id=c.lastrowid, usuario=usuario, momento=ahora, tipo=tipo, datos=datos))
 
 
-def aplicar(con, locke, usuario, envio, mapas):
+def _suyos(con, L, U):
+    """Lo que tenía en el equipo y en las cajas la última vez que envió algo."""
+    j = con.execute("SELECT estado,cajas FROM jugadores WHERE locke=? AND usuario=?", (L, U)).fetchone()
+    if not j:
+        return []
+    return json.loads(j["estado"] or "{}").get("equipo", []) + [m for c in json.loads(j["cajas"] or "[]") for m in c["mons"]]
+
+
+def pariente(con, L, U, especie, lineas, menos=(), hasta=None):
+    """Especie de su misma línea evolutiva que el jugador ya tenía, viva o muerta, o None. `hasta`: (id, momento) del encuentro que se juzga."""
+    n, t = hasta or (2**62, 2**62)
+    tenia = [m["especie"] for m in _suyos(con, L, U) if not m["huevo"] and m["uid"] not in menos]
+    tenia += [f["especie"] for f in con.execute("SELECT especie,uid FROM encuentros WHERE locke=? AND usuario=? AND capturado=1 AND anulado=0 AND id<?", (L, U, n)) if f["uid"] not in menos]
+    tenia += [f["especie"] for f in con.execute("SELECT especie,uid FROM muertes WHERE locke=? AND usuario=? AND anulado=0 AND momento<=?", (L, U, t)) if f["uid"] not in menos]
+    return next((x for x in tenia if lineas[x] == lineas[especie]), None)
+
+
+def era_repetido(con, locke, aviso, por, lineas):
+    """El administrador aclara un aviso de segunda captura: el primero de la ruta era un repetido. Devuelve lo anotado, o por qué no puede ser."""
+    L, U, d = locke, aviso["usuario"], json.loads(aviso["datos"])
+    if con.execute("SELECT 1 FROM historial WHERE locke=? AND tipo='repetido' AND json_extract(datos,'$.aviso')=?", (L, aviso["id"])).fetchone():
+        return "Ese aviso ya estaba aclarado."
+    f = con.execute("SELECT * FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND anulado=0", (L, U, d["lugar"])).fetchone()
+    if not f:
+        return "El primer encuentro de esa ruta está anulado: no hay nada que aclarar."
+    if f["capturado"]:
+        return "El primero de esa ruta también está capturado, así que no se lo saltó."
+    # Lo que consiguió después no cuenta como algo que ya tuviera
+    luego = {x["uid"] for x in con.execute("SELECT uid FROM encuentros WHERE locke=? AND usuario=? AND id>=?", (L, U, f["id"]))}
+    luego |= {x[0] for x in con.execute("SELECT json_extract(datos,'$.uid') FROM historial WHERE locke=? AND usuario=? AND tipo='aviso_captura_extra' AND momento>=?", (L, U, f["momento"]))}
+    tenia = pariente(con, L, U, f["especie"], lineas, luego, (f["id"], f["momento"]))
+    if not tenia:
+        return "No consta que ya tuviera ninguno de esa línea evolutiva."
+    m = next((m for m in _suyos(con, L, U) if m["uid"] == d["uid"]), None)
+    if not m:
+        return "El que capturó ya no está en su equipo ni en sus cajas."
+    nuevo = []
+    con.execute("UPDATE encuentros SET anulado=2,repetido=? WHERE id=?", (tenia, f["id"]))
+    con.execute("INSERT INTO encuentros(locke,usuario,lugar,uid,especie,nivel,shiny,momento,capturado) VALUES(?,?,?,?,?,?,?,?,1)",
+                (L, U, d["lugar"], m["uid"], m["especie"], m["nivel_captura"] or m["nivel"], m["shiny"], aviso["momento"]))
+    anotar(con, L, U, "repetido", dict(aviso=aviso["id"], lugar=d["lugar"], especie=f["especie"], tenia=tenia, cual=m["especie"], por=por), nuevo)
+    return nuevo
+
+
+def aplicar(con, locke, usuario, envio, mapas, lineas):
     """Aplica un envío de un jugador dentro de una transacción. Devuelve lo nuevo que se ha anotado."""
     nuevo, L, U, ahora = [], locke["id"], usuario, int(time.time())
     con.execute("INSERT OR IGNORE INTO jugadores(locke,usuario) VALUES(?,?)", (L, U))
@@ -57,10 +101,19 @@ def aplicar(con, locke, usuario, envio, mapas):
             m = s["mon"]
             if s["clase"] & NO_SALVAJE or not lugar or (locke["desde_bolas"] and not s["bolas"]):
                 continue
-            c = con.execute("INSERT OR IGNORE INTO encuentros(locke,usuario,lugar,uid,especie,nivel,shiny,momento) VALUES(?,?,?,?,?,?,?,?)",
-                            (L, U, lugar, m["uid"], m["especie"], m["nivel"], m["shiny"], ahora))
-            if c.rowcount:
-                nota("encuentro", uid=m["uid"], especie=m["especie"], nivel=m["nivel"], lugar=lugar, shiny=m["shiny"])
+            f = con.execute("SELECT id,uid,especie,capturado,repetido FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND anulado=0", (L, U, lugar)).fetchone()
+            if f:
+                if f["uid"] == m["uid"] or f["capturado"] or not f["repetido"]:
+                    continue
+                if con.execute("SELECT 1 FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND uid=? AND anulado=2", (L, U, lugar, m["uid"])).fetchone():
+                    continue                  # uno que ya se saltó y vuelve a salir al repetirse un envío
+                # Norma de los repetidos: el anterior era de una línea que ya tenía y lo ha dejado pasar, así que cuenta este
+                con.execute("UPDATE encuentros SET anulado=2 WHERE id=?", (f["id"],))
+                nota("repetido", especie=f["especie"], lugar=lugar, tenia=f["repetido"])
+            tenia = pariente(con, L, U, m["especie"], lineas, {m["uid"]})
+            con.execute("INSERT INTO encuentros(locke,usuario,lugar,uid,especie,nivel,shiny,momento,repetido) VALUES(?,?,?,?,?,?,?,?,?)",
+                        (L, U, lugar, m["uid"], m["especie"], m["nivel"], m["shiny"], ahora, tenia))
+            nota("encuentro", uid=m["uid"], especie=m["especie"], nivel=m["nivel"], lugar=lugar, shiny=m["shiny"], **({"tenia": tenia} if tenia else {}))
         elif s["tipo"] == "captura":
             f = con.execute("SELECT uid FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND anulado=0", (L, U, lugar)).fetchone()
             if f and f["uid"] != s["uid"]:

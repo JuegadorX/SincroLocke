@@ -38,7 +38,9 @@ CREATE TABLE IF NOT EXISTS turnos(            -- en qué dispositivo está abier
 CREATE TABLE IF NOT EXISTS encuentros(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
   uid TEXT NOT NULL, especie INTEGER NOT NULL, nivel INTEGER NOT NULL, shiny INTEGER NOT NULL,
-  momento INTEGER NOT NULL, capturado INTEGER NOT NULL DEFAULT 0, anulado INTEGER NOT NULL DEFAULT 0);
+  momento INTEGER NOT NULL, capturado INTEGER NOT NULL DEFAULT 0,
+  anulado INTEGER NOT NULL DEFAULT 0,         -- 1: lo ha anulado el administrador; 2: era un repetido y se lo ha saltado
+  repetido INTEGER);                          -- especie de su misma línea evolutiva que ya tenía
 CREATE UNIQUE INDEX IF NOT EXISTS un_encuentro_por_ruta ON encuentros(locke, usuario, lugar) WHERE anulado=0;
 CREATE TABLE IF NOT EXISTS muertes(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, uid TEXT NOT NULL,
@@ -81,10 +83,9 @@ class Base:
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
             c.execute("DROP TABLE IF EXISTS invitaciones")
-            hay = [f["name"] for f in c.execute("PRAGMA table_info(lockes)")]
-            for col, tipo in (("gen", "INTEGER"), ("publico", "INTEGER NOT NULL DEFAULT 0")):
-                if col not in hay:
-                    c.execute(f"ALTER TABLE lockes ADD COLUMN {col} {tipo}")
+            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER")):
+                if col not in [f["name"] for f in c.execute(f"PRAGMA table_info({tabla})")]:
+                    c.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
 
     @contextmanager
     def tx(self):
