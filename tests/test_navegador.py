@@ -148,3 +148,10 @@ def test_deciden_lo_mismo_con_que_partida_empezar():
                        capture_output=True, text=True, encoding="utf8", timeout=60)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout) == [decidir(*c) for c in casos]
+
+
+def test_el_emulador_no_lleva_rutas_de_quien_lo_compila():
+    for f in ("ds.wasm", "ds.js"):
+        with open(os.path.join(WEB, "emu", f), "rb") as g:
+            d = g.read().lower().replace(b"/home/web_user", b"")      # la carpeta ficticia de Emscripten
+        assert not any(x in d for x in (b":/users/", b":\\users\\", b"/home/", b"scratchpad")), f

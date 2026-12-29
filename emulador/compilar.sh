@@ -22,8 +22,9 @@ addons/slot2_auto addons/slot2_mpcf addons/slot2_paddle addons/slot2_gbagame add
 addons/slot2_expMemory addons/slot2_piano addons/slot2_passme addons/slot1_none addons/slot1_r4 addons/slot1_retail_nand addons/slot1_retail_auto
 addons/slot1_retail_mcrom addons/slot1_retail_mcrom_debug addons/slot1comp_mc addons/slot1comp_rom addons/slot1comp_protocol
 filter/videofilter filter/xbrz filter/deposterize"
-opc="-O3 -flto -msimd128 -std=gnu++14 -DHAVE_LIBZ -DNDEBUG -DPACKAGE_VERSION=\"\" -sUSE_ZLIB=1 -w -I$src -I$src/libretro-common/include"
-cc() { [[ "$obra/o/$2.o" -nt "$src/$1.c" ]] || emcc -O3 -flto -w -I"$src/libretro-common/include" -c "$src/$1.c" -o "$obra/o/$2.o"; }
+sin="-ffile-prefix-map=$src=desmume"                 # que no queden en el binario las rutas de quien compila
+opc="$sin -O3 -flto -msimd128 -std=gnu++14 -DHAVE_LIBZ -DNDEBUG -DPACKAGE_VERSION=\"\" -sUSE_ZLIB=1 -w -I$src -I$src/libretro-common/include"
+cc() { [[ "$obra/o/$2.o" -nt "$src/$1.c" ]] || emcc $sin -O3 -flto -w -I"$src/libretro-common/include" -c "$src/$1.c" -o "$obra/o/$2.o"; }
 compila() { for f in "$@"; do o="$obra/o/${f//\//_}.o"; [[ "$o" -nt "$src/$f.cpp" ]] || em++ $opc -c "$src/$f.cpp" -o "$o" || { echo "FALLA $f" >&2; exit 1; }; done; }
 export -f compila; export opc src obra
 echo $fuentes | tr ' ' '\n' | xargs -P "${HILOS:-6}" -n 1 bash -c 'compila "$0"'
