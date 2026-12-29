@@ -202,18 +202,20 @@ export class Partida {
   }
 }
 
-/** Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo y vuelta atrás. */
+const FUERA = 20;                                     // lecturas seguidas sin combate (un segundo) para dar uno por acabado
+
+/** Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo, medalla y vuelta atrás. */
 export class Vigilante {
   constructor(partida, memoria) {
     this.p = partida;
-    Object.assign(this, { muertos: [], rival: null, previo: null, pendiente: null, usados: [], tiempo: null }, memoria);
+    Object.assign(this, { muertos: [], rival: null, previo: null, pendiente: null, usados: [], tiempo: null, antes: null, fuera: FUERA, medallas: null, medallas_previas: null }, memoria);
     this.muertos = new Set(this.muertos); this.usados = new Set(this.usados);
   }
 
   /** Lo que hay que recordar para seguir en el mismo punto tras un cierre. */
   memoria() {
-    const { rival, previo, pendiente, tiempo } = this;
-    return { muertos: [...this.muertos], usados: [...this.usados], rival, previo, pendiente, tiempo };
+    const { rival, previo, pendiente, tiempo, antes, fuera, medallas, medallas_previas } = this;
+    return { muertos: [...this.muertos], usados: [...this.usados], rival, previo, pendiente, tiempo, antes, fuera, medallas, medallas_previas };
   }
 
   mirar() {
@@ -224,6 +226,19 @@ export class Vigilante {
     if (this.tiempo !== null && j.tiempo < this.tiempo) sucesos.push({ tipo: "atras", mapa, de: this.tiempo, a: j.tiempo });
     this.tiempo = j.tiempo;
     const propios = new Set(equipo.map(m => m.uid));
+    // Durante el combate el juego no toca el equipo guardado: ahí siguen los niveles con los que se empezó.
+    // La estructura del combate parpadea, así que uno nuevo exige haber estado un rato fuera
+    if (c) {
+      if (this.fuera >= FUERA || !this.antes) this.antes = equipo.filter(m => !m.huevo).map(({ uid, especie, mote, nivel }) => ({ uid, especie, mote, nivel }));
+      this.fuera = 0;
+    } else this.fuera = Math.min(this.fuera + 1, FUERA);
+    if (this.medallas === null) this.medallas = j.medallas;
+    else if (j.medallas !== this.medallas && j.medallas === this.medallas_previas) {      // dos lecturas iguales
+      const nuevas = [...Array(16).keys()].filter(i => j.medallas & ~this.medallas & 1 << i);
+      if (nuevas.length === 1) sucesos.push({ tipo: "medalla", mapa, medalla: nuevas[0], equipo: this.antes || [] });
+      this.medallas = j.medallas;
+    }
+    this.medallas_previas = j.medallas;
     if (c) {
       const r = c.rival[0], visto = `${r.uid} ${c.clase}`;
       // Dos lecturas iguales seguidas: el juego ya ha terminado de preparar el combate
@@ -256,6 +271,6 @@ export class Vigilante {
       }
     }
     const mismos = c && new Set([...propios, ...c.mio.map(m => m.uid)]).size === propios.size && new Set(c.mio.map(m => m.uid)).size === propios.size;
-    return [{ ...j, mapa, bolas: p.bolas(), en_combate: !!c, equipo: mismos ? c.mio : equipo }, sucesos];
+    return [{ ...j, medallas: this.medallas, mapa, bolas: p.bolas(), en_combate: !!c, equipo: mismos ? c.mio : equipo }, sucesos];
   }
 }

@@ -366,7 +366,7 @@ def test_solo_la_pagina_para_jugar_puede_ejecutar_el_emulador(m):
                        ("/jugar/manifest.webmanifest", "application/manifest+json"), ("/jugar/icono-180.png", "image/png"), ("/jugar/emu/COPYING", "")):
         r, c = csp(ruta)
         assert r.status_code == 200 and tipo in r.headers["content-type"], ruta
-        assert "'wasm-unsafe-eval'" in c and "http" not in c and "unsafe-inline" not in c and "'unsafe-eval'" not in c
+        assert "'wasm-unsafe-eval'" in c and c.count("http") == c.count("img-src 'self' https://raw.githubusercontent.com/PokeAPI/;") == 1 and "unsafe-inline" not in c and "'unsafe-eval'" not in c
         assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-cache"
     for ruta in ("/", "/app.js", "/jugar", "/jugarx", "/api/yo", "/api/jugar/"):
         assert "wasm" not in csp(ruta)[1], ruta
@@ -556,3 +556,66 @@ def test_aclarar_un_aviso_antiguo(m):
     d = m.ver()["historial"][0]
     assert d["tipo"] == "repetido" and d["datos"] == dict(aviso=a, lugar=e["lugar"], especie=163, tenia=164, cual=161, por="jefe")
     assert aclara(a).status_code == 409 and len(rutas(m)[1]) == 1
+
+
+# --- nivel máximo de cada gimnasio ---
+
+def gana(i, *niveles):
+    return dict(tipo="medalla", mapa=33, medalla=i, equipo=[dict(uid=f"{n:08x}", especie=152, mote="CHIKO", nivel=x) for n, x in enumerate(niveles, 1)])
+
+
+def test_topes_de_nivel(m):
+    from servidor.app import TOPES
+    assert [t["nivel"] for t in TOPES] == [13, 17, 19, 25, 31, 35, 34, 41, 54, 54, 53, 56, 50, 55, 59, 60, 50, 88]
+    de = lambda t: [h["datos"] for h in reversed(m.ver()["historial"]) if h["tipo"] == t]
+    m.manda(envio())
+    m.manda(envio(101, medallas=1, sucesos=[gana(0, 13, 12)], equipo=[mon(nivel=15)]))        # subió en la pelea: vale
+    assert de("medalla") == [dict(medalla=0, tope=13, maximo=13)] and de("aviso_nivel") == []
+    m.manda(envio(102, medallas=3, sucesos=[gana(1, 18, 17, 20)]))
+    assert de("aviso_nivel") == [dict(medalla=1, tope=17, mons=[dict(especie=152, mote="CHIKO", nivel=18), dict(especie=152, mote="CHIKO", nivel=20)])]
+    m.manda(envio(103, medallas=3, sucesos=[gana(1, 5)]))                                      # repetirlo no lo limpia ni lo duplica
+    assert len(de("medalla")) == 2 and len(de("aviso_nivel")) == 1
+    m.manda(envio(104, medallas=7))                                                            # lanzador antiguo: queda dicho, sin acusar
+    m.manda(envio(105, medallas=7))
+    assert de("medalla")[2:] == [dict(medalla=2, tope=19, maximo=None)] and len(de("aviso_nivel")) == 1
+    for malo in (dict(gana(0, 5), medalla=16), dict(gana(0, 5), equipo=[dict(uid="00000001", especie=152, mote="A", nivel=5, ps=1)]), gana(0, *[5] * 7)):
+        assert m.manda(envio(106, sucesos=[malo])).status_code == 400
+
+
+# --- chat ---
+
+def test_chat(m, monkeypatch):
+    di = lambda c, **d: c.post(f"/api/lockes/{m.id}/chat", json=d)
+    lee = lambda c=None: [(x["nombre"], x["texto"]) for x in (c or m.ana).get(f"/api/lockes/{m.id}").json()["mensajes"]]
+    eva = m.nuevo()
+    eva.post("/api/registro", json=dict(usuario="eva", clave=CLAVE))
+    assert di(eva, texto="hola").status_code == 404 and di(m.nuevo(), texto="hola").status_code == 401
+    assert [di(m.ana, **d).status_code for d in ({}, dict(texto=""), dict(texto="   "), dict(texto="x" * 401), dict(texto="a\nb"), dict(texto=3), dict(texto="a", borrar=1))] == [400] * 7
+    assert [di(c, texto=t).status_code for c, t in ((m.ana, " <b>hola</b> "), (m.jefe, "buenas"), (m.lanz, "desde el móvil"))] == [200] * 3
+    assert lee() == lee(m.lanz) == [("ana", "<b>hola</b>"), ("jefe", "buenas"), ("ana", "desde el móvil")]
+    uno, dos, tres = [x["id"] for x in m.ver()["mensajes"]]
+    assert di(m.ana, borrar=dos).status_code == 404 and di(m.ana, borrar=uno).status_code == di(m.jefe, borrar=tres).status_code == 200
+    assert lee() == [("jefe", "buenas")]
+    otro = m.jefe.post("/api/lockes", json=dict(nombre="Otro", desde_bolas=True)).json()["id"]
+    assert m.jefe.post(f"/api/lockes/{otro}/chat", json=dict(borrar=dos)).status_code == 404 and m.jefe.get(f"/api/lockes/{otro}").json()["mensajes"] == []
+    monkeypatch.setattr("servidor.app.MAX_MENSAJES", 2)
+    for t in "abc":
+        di(m.jefe, texto=t)
+    assert lee() == [("jefe", "b"), ("jefe", "c")]
+    assert 429 in [di(m.ana, texto="x").status_code for _ in range(25)]
+    m.db.borrar_lockes([m.id])
+    assert m.db.todo("SELECT * FROM mensajes") == []
+
+
+def test_la_app_ve_el_locke_pero_no_administra(m):
+    jefe = m.nuevo()
+    jefe.headers["Authorization"] = "Bearer " + jefe.post("/api/cliente/entrar", json=dict(usuario="jefe", clave=CLAVE)).json()["token"]
+    yo = m.jefe.get("/api/yo").json()["id"]
+    assert jefe.get(f"/api/lockes/{m.id}").json()["yo"] == yo and m.lanz.get(f"/api/lockes/{m.id}/cajas/{m.ana_id}").json() == []
+    m.ana.post(f"/api/lockes/{m.id}/chat", json=dict(texto="hola"))
+    i = m.ver()["mensajes"][0]["id"]
+    assert jefe.post(f"/api/lockes/{m.id}/chat", json=dict(borrar=i)).status_code == 404
+    for r, d in (("anular", dict(tipo="muerte", id=1, motivo="porque")), ("repetido", dict(aviso=1)), ("miembros", dict(usuario=yo, dentro=False)), ("publico", dict(publico=True))):
+        assert jefe.post(f"/api/lockes/{m.id}/{r}", json=d).status_code == 401, r
+    m.mete(yo, False)
+    assert jefe.get(f"/api/lockes/{m.id}").status_code == 404 and m.jefe.get(f"/api/lockes/{m.id}").status_code == 200

@@ -3,20 +3,12 @@ import { borrar, borrarRom, leer, poner } from "./almacen.js";
 import { cargarBotones, colocarBotones, panelBotones, resumenTeclado } from "./botones.js";
 import { Juego } from "./juego.js";
 import { pedir, Rechazado } from "./red.js";
+import { h, vistaLocke } from "/locke.js";
 
 const vista = document.querySelector("#vista"), SAV = 524288;
-let sesion = null;
+let sesion = null, T = null, mirando = null;
 
-function h(tipo, props, ...hijos) {
-  const [t, ...cl] = tipo.split("."), e = document.createElement(t);
-  if (cl.length) e.className = cl.join(" ");
-  for (const [k, v] of Object.entries(props || {}))
-    if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
-    else if (k in e) e[k] = v; else e.setAttribute(k, v);
-  e.append(...hijos.flat(9).filter(x => x !== null && x !== undefined && x !== false));
-  return e;
-}
-const mostrar = (...x) => { document.body.classList.remove("jugando"); vista.replaceChildren(...x.flat().filter(Boolean)); scrollTo(0, 0); };
+const mostrar = (...x) => { mirando?.cerrar(); mirando = null; document.body.classList.remove("jugando", "mirando"); vista.replaceChildren(...x.flat().filter(Boolean)); scrollTo(0, 0); };
 const instalada = () => navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const esIPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const raton = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
@@ -75,18 +67,32 @@ function invitacion(p) {
   return h("section.panel", {}, h("h2", {}, `¿Quieres entrar en ${p.nombre}?`), p.plazas === 0 && h("p.suave", {}, "No quedan plazas."), err, b);
 }
 
+/** Todo lo del locke: los demás jugadores, rutas, niveles, cajas, historial y chat. `volver` es el botón de salida. */
+async function verLocke(id, volver) {
+  T ??= await (await fetch("/tablas.json")).json();
+  const v = vistaLocke({ id, T, cada: 8000, botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
+  try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
+  return v;
+}
+const botonVer = (l, estado) => h("button", { onclick: async ev => {
+  const b = ev.target; b.disabled = true;
+  try { const v = await verLocke(l.id, () => h("button", { onclick: pantallaLockes }, "Volver")); mostrar(cabecera(h("span.suave", {}, sesion.nombre)), v.nodo); document.body.classList.add("mirando"); mirando = v; }
+  catch (e) { estado.textContent = e.message; b.disabled = false; }
+} }, "Ver el locke y el chat");
+
 async function tarjeta(l) {
   const clave = `${sesion.nombre}/${l.id}`, [ficha, sav] = await Promise.all(["rom/", "sav/"].map(k => leer(k + clave)));
   const estado = h("p.suave", { role: "status" }), titulo = h("h2", {}, l.nombre);
-  if (!l.final_sha) return h("section.panel", {}, titulo, h("p.suave", {}, "Todavía no hay ROM para ti. Avisa al administrador."));
+  if (!l.final_sha) return h("section.panel", {}, titulo, h("p.suave", {}, "Todavía no hay ROM para ti. Avisa al administrador."), botonVer(l, estado), estado);
   if (ficha?.sha !== l.final_sha) {
     const fichero = h("input", { type: "file", hidden: true, onchange: () => fichero.files[0] && preparar(l, clave, fichero.files[0], estado, boton) });
     const boton = h("button.principal", { onclick: () => fichero.click() }, "Elegir mi HeartGold");
-    return h("section.panel", {}, titulo, h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, fichero, estado);
+    return h("section.panel", {}, titulo, h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, botonVer(l, estado), fichero, estado);
   }
   const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) }), previa = await leer("previa/" + clave);
   return h("section.panel", {}, titulo,
     h("button.principal.grande", { onclick: () => jugar(l, clave) }, "Jugar"),
+    botonVer(l, estado),
     h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto."),
     raton() && h("p.suave", {}, "Teclado: ", resumenTeclado(), " La pantalla de abajo va con el ratón. También vale un mando."),
     h("button", { onclick: () => mostrar(cabecera(), panelBotones(h, { cerrar: pantallaLockes })) }, "Configurar botones"),
@@ -149,7 +155,7 @@ async function recuperar(clave, fichero, habia, estado) {
 // --- jugar ---
 function jugar(l, clave) {
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
-  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), aviso = h("p.aviso", { role: "status", hidden: true });
+  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), aviso = h("p.burbuja", { role: "status", hidden: true });
   const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto);
   const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
   const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido), tecla("R", "r"),
@@ -170,11 +176,19 @@ function jugar(l, clave) {
     const nota = h("p.suave", { role: "status" }, texto);
     capa.replaceChildren(h("section.panel", {}, h("h2", {}, titulo),
       h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando"),
+      h("button", { onclick: ver }, "Ver el locke y el chat"),
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
       h("button", { onclick: async ev => { ev.target.disabled = true; ev.target.textContent = "Guardando y enviando…"; await j.salir(); location.reload(); } }, "Salir"),
       nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
     capa.hidden = false;
+  };
+  const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
+    ev.target.disabled = true;
+    try {
+      const v = await verLocke(l.id, () => h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego"));
+      capa.replaceChildren(h("div.mirador", {}, v.nodo)); capa.scrollTop = 0;
+    } catch (e) { ev.target.disabled = false; capa.querySelector("[role=status]").textContent = e.message; }
   };
   const botones = () => {
     const vuelve = () => { j.mandos.configurar(); capa.hidden = false; pausa("Pausa"); };

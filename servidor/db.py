@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS muertes(
   especie INTEGER NOT NULL, mote TEXT NOT NULL, nivel INTEGER NOT NULL, lugar INTEGER NOT NULL,
   rival INTEGER, momento INTEGER NOT NULL, anulado INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX IF NOT EXISTS una_muerte ON muertes(locke, usuario, uid) WHERE anulado=0;
+CREATE TABLE IF NOT EXISTS mensajes(          -- el chat de cada locke
+  id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+  momento INTEGER NOT NULL, texto TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS mensajes_locke ON mensajes(locke, id);
 CREATE TABLE IF NOT EXISTS historial(
   id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL, usuario INTEGER NOT NULL,
   momento INTEGER NOT NULL, tipo TEXT NOT NULL, datos TEXT NOT NULL);
@@ -108,7 +112,7 @@ class Base:
             guardas = c.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE '%no_borra'").fetchall()
             for g in guardas:
                 c.execute(f"DROP TRIGGER {g['name']}")
-            for t in ("historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
+            for t in ("mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
                 c.execute(f"DELETE FROM {t} WHERE locke {en}", ids)
             c.execute(f"INSERT INTO borrados SELECT id FROM lockes WHERE id {en}", ids)
             c.execute(f"DELETE FROM lockes WHERE id {en}", ids)

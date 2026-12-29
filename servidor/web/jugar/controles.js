@@ -18,7 +18,8 @@ export class Controles {
       if (this.lapiz?.id === e.pointerId) this.lapiz = null;
     }, o);
     tactil.addEventListener("pointerdown", e => { e.preventDefault(); if (!this.lapiz) { this.lapiz = { id: e.pointerId }; this.punto(e, tactil); } }, o);
-    addEventListener("keydown", e => { if (e.code === ajustes.teclas.rapido?.[0] && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) acelera(); return; }
+    addEventListener("keydown", e => { if (e.target.closest?.("input, textarea")) return;     // escribiendo en el chat
+      if (e.code === ajustes.teclas.rapido?.[0] && !e.metaKey && !e.ctrlKey) { e.preventDefault(); if (!e.repeat) acelera(); return; }
       const b = this.teclado[e.code]; if (b && !e.metaKey && !e.ctrlKey) { e.preventDefault(); this.teclas |= b; this.alargar(b); } }, o);
     addEventListener("keyup", e => { this.teclas &= ~(this.teclado[e.code] || 0); }, o);
   }

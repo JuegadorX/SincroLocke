@@ -93,6 +93,8 @@ def _suceso(v):
         return dic(v, comun | dict(uid=uid))
     if t == "atras":
         return dic(v, comun | dict(de=rango(0, 1000 * 3600), a=rango(0, 1000 * 3600)))
+    if t == "medalla":
+        return dic(v, comun | dict(medalla=rango(0, 15), equipo=lambda x: lista(x, 6, lambda y: dic(y, {k: _MON[k] for k in ("uid", "especie", "mote", "nivel")}))))
     raise Invalido("suceso desconocido")
 
 

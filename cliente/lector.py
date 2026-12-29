@@ -225,18 +225,24 @@ class Partida:
         return None
 
 
+FUERA = 20                                              # lecturas seguidas sin combate (un segundo) para dar uno por acabado
+
+
 class Vigilante:
-    """Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo y vuelta atrás."""
+    """Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo, medalla y vuelta atrás."""
 
     def __init__(self, partida, memoria=None):
         m = memoria or {}
         par = lambda k: tuple(m[k]) if m.get(k) else None
         self.p, self.rival, self.previo, self.pendiente, self.tiempo = partida, par("rival"), par("previo"), par("pendiente"), m.get("tiempo")
         self.muertos, self.usados = set(m.get("muertos", ())), set(m.get("usados", ()))
+        # Equipo con el que empezó el último combate, y lecturas que lleva fuera de combate
+        self.antes, self.fuera, self.medallas, self.medallas_previas = m.get("antes"), m.get("fuera", FUERA), m.get("medallas"), m.get("medallas_previas")
 
     def memoria(self):
         """Lo que hay que recordar para seguir en el mismo punto tras un cierre."""
-        return dict(muertos=sorted(self.muertos), usados=sorted(self.usados), rival=self.rival, previo=self.previo, pendiente=self.pendiente, tiempo=self.tiempo)
+        return dict(muertos=sorted(self.muertos), usados=sorted(self.usados), rival=self.rival, previo=self.previo, pendiente=self.pendiente, tiempo=self.tiempo,
+                    antes=self.antes, fuera=self.fuera, medallas=self.medallas, medallas_previas=self.medallas_previas)
 
     def mirar(self):
         p, sucesos = self.p, []
@@ -250,6 +256,22 @@ class Vigilante:
             sucesos.append(dict(tipo="atras", mapa=mapa, de=self.tiempo, a=j["tiempo"]))
         self.tiempo = j["tiempo"]
         propios = {m["uid"] for m in equipo}
+        # Durante el combate el juego no toca el equipo guardado: ahí siguen los niveles con los que se empezó.
+        # La estructura del combate parpadea, así que uno nuevo exige haber estado un rato fuera
+        if c:
+            if self.fuera >= FUERA or self.antes is None:
+                self.antes = [dict(uid=m["uid"], especie=m["especie"], mote=m["mote"], nivel=m["nivel"]) for m in equipo if not m["huevo"]]
+            self.fuera = 0
+        else:
+            self.fuera = min(self.fuera + 1, FUERA)
+        if self.medallas is None:
+            self.medallas = j["medallas"]
+        elif j["medallas"] != self.medallas and j["medallas"] == self.medallas_previas:     # dos lecturas iguales
+            nuevas = [i for i in range(16) if j["medallas"] & ~self.medallas & 1 << i]
+            if len(nuevas) == 1:
+                sucesos.append(dict(tipo="medalla", mapa=mapa, medalla=nuevas[0], equipo=self.antes or []))
+            self.medallas = j["medallas"]
+        self.medallas_previas = j["medallas"]
         if c:
             r = c["rival"][0]
             visto = (r["uid"], c["clase"])
@@ -277,4 +299,4 @@ class Vigilante:
             if u in propios or any(m["uid"] == u for k in p.cajas() or () for m in k["mons"]):
                 self.pendiente = None
                 sucesos.append(dict(tipo="captura", mapa=donde, uid=u))
-        return dict(j, mapa=mapa, bolas=p.bolas(), en_combate=bool(c), equipo=c["mio"] if c and {m["uid"] for m in c["mio"]} == propios else equipo), sucesos
+        return dict(j, medallas=self.medallas, mapa=mapa, bolas=p.bolas(), en_combate=bool(c), equipo=c["mio"] if c and {m["uid"] for m in c["mio"]} == propios else equipo), sucesos

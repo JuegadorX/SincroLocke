@@ -102,6 +102,16 @@ tbody th { position: sticky; left: 0; background: var(--hoja); font-weight: 600;
 .caja { display: grid; gap: .6rem; }
 .rejilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.2rem, 1fr)); gap: .5rem; }
 
+.locke { display: grid; gap: 1.6rem; }
+.locke > * { min-width: 0; }
+.tope b { font-size: 1.1rem; }
+tr th small { display: block; font-weight: 400; }
+tr.ahora > * { background: var(--oro-fondo); }
+.chat { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
+.chat p { overflow-wrap: anywhere; }
+.chat button { padding: 0 .4rem; min-height: 0; font-size: .8rem; color: var(--suave); }
+.escribir { flex-wrap: nowrap; } .escribir input { flex: 1; min-width: 0; }
+
 .sucesos { list-style: none; margin: 0; padding: 0; }
 .sucesos li { display: grid; grid-template-columns: 7.5rem 1fr; gap: .8rem; padding: .5rem 0; border-bottom: 1px solid var(--linea); }
 .sucesos li:last-child { border: 0; }

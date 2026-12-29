@@ -20,7 +20,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
 LANZADOR = os.path.join(os.path.dirname(AQUI), "lanzador", "Sincrolocke.exe")
 VERSIONES = "https://github.com/JuegadorX/SincroLocke/releases/latest"
-MAPAS, LINEAS = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas"))
+MAPAS, LINEAS, TOPES = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas", "topes"))
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
@@ -29,6 +29,7 @@ MAX_CUENTAS = 200                             # el registro es abierto: que nadi
 MAGIA = b"SLKP1\n"
 SAV = 512 * 1024
 MAX_PARTIDA = 12 * 2**20                     # un punto guardado comprimido ocupa unos 2 MB
+MAX_MENSAJES = 1000                           # del chat de cada locke: al pasarse, se van los más antiguos
 MAX_DISPOSITIVOS = 5                          # por cuenta: ordenador, móvil…
 
 CABECERAS = {
@@ -39,8 +40,8 @@ CABECERAS = {
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000",
 }
-# Solo la página para jugar ejecuta WebAssembly (el emulador), y no carga nada de fuera. El resto de la web sigue sin permitirlo.
-CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; "
+# Solo la página para jugar ejecuta WebAssembly (el emulador). De fuera solo carga las imágenes de los Pokémon. El resto de la web sigue sin permitirlo.
+CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://raw.githubusercontent.com/PokeAPI/; "
            "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -103,6 +104,7 @@ def crear_app(carpeta, hosts=()):
     lim_registro = Limite(10, 3600)
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
     lim_partida = Limite(90, 600)
+    lim_chat = Limite(20, 60)
 
     def ip(req):
         # uvicorn solo escucha en 127.0.0.1, así que X-Forwarded-For lo ha escrito el propio Tailscale
@@ -128,6 +130,10 @@ def crear_app(carpeta, hosts=()):
         if not u:
             raise HTTPException(401, "Vuelve a entrar con tu cuenta")
         return u
+
+    def mira(req):
+        """Para ver un locke y su chat vale también el token de la app, pero con él nadie es administrador."""
+        return dict(quien_cliente(req), admin=0) if "authorization" in req.headers else quien(req)
 
     def cualquiera(req):
         return quien_cliente(req) if "authorization" in req.headers else quien(req)
@@ -341,7 +347,8 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse({})
 
     async def ver(req):
-        l = el_locke(req, quien(req))
+        u = mira(req)
+        l = el_locke(req, u)
         ahora = int(time.time())
         jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto,r.id rom,r.gen FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
                       "LEFT JOIN roms r ON r.usuario=u.id AND r.locke=? "
@@ -354,13 +361,14 @@ def crear_app(carpeta, hosts=()):
         for x in his:
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
-            locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
+            yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
+            mensajes=db.todo("SELECT m.id,m.usuario,u.nombre,m.momento,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? ORDER BY m.id DESC LIMIT 100", l["id"])[::-1],
             encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado,repetido FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
             saltados=db.todo("SELECT usuario,lugar,especie,repetido FROM encuentros WHERE locke=? AND anulado=2 ORDER BY id", l["id"]),
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
 
     async def cajas(req):
-        l = el_locke(req, quien(req))
+        l = el_locke(req, mira(req))
         f = db.uno("SELECT cajas FROM jugadores WHERE locke=? AND usuario=?", l["id"], req.path_params["usuario"])
         return Response((f and f["cajas"]) or "[]", media_type="application/json")
 
@@ -417,6 +425,24 @@ def crear_app(carpeta, hosts=()):
         avisar(l["id"], r)
         return JSONResponse({})
 
+    async def chat(req):
+        """Con `texto`, escribe. Con `borrar`, quita un mensaje: cada uno los suyos, y el administrador, todos."""
+        u = mira(req)
+        l = el_locke(req, u)
+        d = v.dic(await cuerpo(req, 4096), dict(texto=lambda x: v.texto(x, 400).strip(), borrar=v.rango(1, 2**53)), ("texto", "borrar"))
+        if len(d) != 1 or d.get("texto") == "":
+            raise v.Invalido("Escribe algo.")
+        if not lim_chat.permite(u["id"]):
+            raise HTTPException(429, "Vas muy rápido. Espera un momento.")
+        with db.tx() as c:
+            if "texto" in d:
+                c.execute("INSERT INTO mensajes(locke,usuario,momento,texto) VALUES(?,?,?,?)", (l["id"], u["id"], int(time.time()), d["texto"]))
+                c.execute("DELETE FROM mensajes WHERE locke=? AND id<=(SELECT id FROM mensajes WHERE locke=? ORDER BY id DESC LIMIT 1 OFFSET ?)", (l["id"], l["id"], MAX_MENSAJES))
+            elif not c.execute("DELETE FROM mensajes WHERE id=? AND locke=? AND (usuario=? OR ?)", (d["borrar"], l["id"], u["id"], u["admin"])).rowcount:
+                raise HTTPException(404, "Ese mensaje no existe o no es tuyo")
+        avisar(l["id"], [])
+        return JSONResponse({})
+
     async def directo(req):
         u = quien(req)
         l = el_locke(req, u)
@@ -463,7 +489,7 @@ def crear_app(carpeta, hosts=()):
             with db.tx() as c:
                 if turno:
                     es_su_turno(c, l["id"], u["id"], turno)
-                return aplicar(c, l, u["id"], d, MAPAS, LINEAS)
+                return aplicar(c, l, u["id"], d, MAPAS, LINEAS, TOPES)
         nuevos = await run_in_threadpool(guardar)
         if nuevos or "estado" in d or "cajas" in d:
             avisar(l["id"], nuevos)
@@ -580,7 +606,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lanzador", lanzador),
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),

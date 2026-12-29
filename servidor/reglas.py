@@ -57,7 +57,7 @@ def era_repetido(con, locke, aviso, por, lineas):
     return nuevo
 
 
-def aplicar(con, locke, usuario, envio, mapas, lineas):
+def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
     """Aplica un envío de un jugador dentro de una transacción. Devuelve lo nuevo que se ha anotado."""
     nuevo, L, U, ahora = [], locke["id"], usuario, int(time.time())
     con.execute("INSERT OR IGNORE INTO jugadores(locke,usuario) VALUES(?,?)", (L, U))
@@ -95,6 +95,16 @@ def aplicar(con, locke, usuario, envio, mapas, lineas):
             f = con.execute("SELECT lugar,especie,nivel FROM encuentros WHERE locke=? AND usuario=? AND uid=? AND anulado=0", (L, U, uid)).fetchone()
             nota("captura", uid=uid, **dict(f))
 
+    def medalla(i, equipo):
+        """El equipo es el de antes del combate contra el líder: subir de nivel en esa pelea vale. Sin equipo, no se ha podido comprobar."""
+        if con.execute("SELECT 1 FROM historial WHERE locke=? AND usuario=? AND tipo='medalla' AND json_extract(datos,'$.medalla')=?", (L, U, i)).fetchone():
+            return
+        tope = topes[i]["nivel"]
+        nota("medalla", medalla=i, tope=tope, maximo=max((m["nivel"] for m in equipo), default=None))
+        pasados = [dict(especie=m["especie"], mote=m["mote"], nivel=m["nivel"]) for m in equipo if m["nivel"] > tope]
+        if pasados:
+            nota("aviso_nivel", medalla=i, tope=tope, mons=pasados)
+
     for s in envio["sucesos"]:
         lugar = mapas[s["mapa"]]
         if s["tipo"] == "encuentro":
@@ -124,12 +134,18 @@ def aplicar(con, locke, usuario, envio, mapas, lineas):
             muere(s["mon"], lugar, s["rival"] or None)
         elif s["tipo"] == "atras":
             nota("aviso_atras", de=s["de"], a=s["a"])
+        elif s["tipo"] == "medalla":
+            medalla(s["medalla"], s["equipo"])
         elif s["tipo"] == "activo":
             f = con.execute("SELECT especie,mote FROM muertes WHERE locke=? AND usuario=? AND uid=? AND anulado=0", (L, U, s["uid"])).fetchone()
             if f:
                 nota("aviso_muerto_usado", uid=s["uid"], **dict(f))
 
     if e:
+        if j["estado"] and j["entrenador"] == e["entrenador"] and len(envio["sucesos"]) < 100:       # la trae un lanzador antiguo, o la ganó fuera
+            for i in range(16):
+                if e["medallas"] & ~json.loads(j["estado"])["medallas"] & 1 << i:
+                    medalla(i, [])
         for m in e["equipo"]:
             if m.get("ps_max") and not m["ps"] and not e["en_combate"]:
                 muere(m, mapas[e["mapa"]], None)

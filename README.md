@@ -5,7 +5,9 @@ Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Se jueg
 - el primer Pokémon de cada ruta y si se capturó
 - quién ha muerto, dónde y contra qué
 - el equipo y las cajas de cada jugador, con naturaleza, habilidad, movimientos, IV y EV
+- el nivel máximo antes de cada gimnasio y por dónde va cada uno
 - avisos cuando algo huele a trampa
+- un chat para cada locke
 
 Y con un botón, el equipo vivo de cualquiera sale listo para importarlo en [Pokémon Showdown](https://play.pokemonshowdown.com/) y hacer torneos.
 
@@ -28,6 +30,8 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 1. Abre `/jugar/` en la web del grupo. En el iPhone, hazlo con Safari y pulsa **Compartir → Añadir a pantalla de inicio**; sin ese paso, iOS puede borrar la partida del móvil.
 2. Entra con tu cuenta y elige tu HeartGold original en `.nds`. El archivo no sale de tu dispositivo.
 3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando. En **Configurar botones** se cambian las teclas y los botones del mando, y en el móvil se colocan y agrandan los de la pantalla. El botón **×1** acelera el juego a ×2 y ×3, hasta donde llegue el dispositivo.
+
+Con **Ver el locke y el chat**, en la lista de lockes o en el menú de pausa ☰, ves ahí mismo a los demás jugadores, las rutas, los niveles, las cajas, el historial y el chat.
 
 ### Autoguardado y cambio de dispositivo
 
@@ -107,9 +111,12 @@ python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --ad
 | Usar a un Pokémon muerto | Aviso |
 | Capturar un segundo Pokémon en la ruta | Aviso |
 | El primero de la ruta es de una línea evolutiva que ya tenía | Puede saltárselo sin aviso: cuenta el siguiente. Si lo captura, cuenta ese |
+| Pasarse del nivel máximo de un gimnasio | Aviso al ganar la medalla. Cuenta el equipo de antes del combate: subir de nivel durante la pelea vale |
 | Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |
 | Trucos de melonDS activados | Aviso |
 | Quedarse sin internet | Se guarda todo y se envía al volver la conexión |
+
+El nivel máximo de cada gimnasio es el del Pokémon más alto del líder en el HeartGold original. Si tu randomizador cambia los niveles de los entrenadores, cambia también `topes` en `servidor/web/tablas.json`. La Liga y Rojo salen en la tabla, pero no se comprueban porque no dan medalla. Con un lanzador anterior a la versión 1.7.0, la medalla queda apuntada como «sin comprobar».
 
 Los avisos no castigan a nadie: el grupo decide. Un cierre inesperado del emulador también puede provocar uno.
 

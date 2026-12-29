@@ -1,4 +1,4 @@
-import binascii, hashlib, struct, sys, time, zlib
+import binascii, hashlib, json, struct, sys, time, zlib
 
 import pytest
 
@@ -31,8 +31,8 @@ if sys.platform == "win32":
 
     class Falsa:
         def __init__(self): self.e, self.c, self.k = [], None, []
-        t = 0
-        def jugador(self): return dict(nombre="A", entrenador=1, dinero=0, medallas=0, tiempo=self.t)
+        t = m = 0
+        def jugador(self): return dict(nombre="A", entrenador=1, dinero=0, medallas=self.m, tiempo=self.t)
         def mapa(self): return 33
         def bolas(self): return 5
         def equipo(self): return self.e
@@ -56,6 +56,36 @@ if sys.platform == "win32":
         assert tipos() == []
         p.t = 49
         assert [tipos(), tipos()] == [["atras"], []]
+
+    def test_medalla_con_el_equipo_de_antes_del_combate():
+        a, riv = pokemon(fabricar(1, 152)), pokemon(fabricar(2))
+        p = Falsa()
+        p.e = [dict(a, nivel=13), dict(a, uid="000000ff", huevo=True)]
+        v = Vigilante(p)
+        def pasa(n=1):
+            return [s for _ in range(n) for s in v.mirar()[1] if s["tipo"] == "medalla"]
+        pasa(30)
+        pelea = dict(clase=1, mio=[a], rival=[riv], activos=[a], enfrente=163)
+        p.c = pelea
+        pasa(30)
+        p.e = [dict(a, nivel=15)]                                   # el juego apunta la subida un instante antes de cerrar el combate
+        for c in (pelea, None, pelea, None):                        # y la estructura del combate parpadea
+            p.c = c
+            assert pasa() == []
+        pasa(10)
+        v = Vigilante(p, json.loads(json.dumps(v.memoria())))       # se cierra y se sigue justo antes de recibir la medalla
+        p.m = 1
+        e = v.mirar()
+        assert e[0]["medallas"] == 0 and e[1] == []
+        s = pasa()
+        assert [(x["medalla"], [m["nivel"] for m in x["equipo"]]) for x in s] == [(0, [13])] and pasa(5) == []
+        pasa(20)
+        p.c = pelea                                                 # otro combate: ahora sí cuentan los niveles nuevos
+        pasa(3)
+        p.c, p.m = None, 3
+        assert [[m["nivel"] for m in x["equipo"]] for x in pasa(3)] == [[15]]
+        p.m = 0xFF                                                  # varias de golpe: es otra partida cargada, no un combate
+        assert pasa(3) == []
 
 
 def test_parche_malicioso():

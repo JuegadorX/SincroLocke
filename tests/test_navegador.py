@@ -109,7 +109,8 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
     c.combate([mon(az, pids[0], 100, ps=0)] + mios[1:], [salvaje], activo=mios[1]); foto(); foto()
     c.fin(); c.pon(2, 0, equipo(mios + [salvaje])); c.reloj(1100); foto()
     c.combate(mios, [otro], clase=1); foto(); foto()
-    c.fin(); c.reloj(900); foto()
+    c.fin(); c.pon(1, 0x1E, b"\x04"); foto(); foto()                # gana una medalla
+    c.reloj(900); foto()
     c.pon(2, 4, b"\x09"); foto()
 
     class Memoria:
@@ -122,7 +123,8 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
     for m.r in fotos:
         espero.append([*v.mirar(), p.cajas()])
     tipos = [s["tipo"] for e in espero for s in e[1]]
-    assert tipos == ["encuentro", "activo", "muerte", "activo", "captura", "encuentro", "activo", "atras"]
+    assert tipos == ["encuentro", "activo", "muerte", "activo", "captura", "encuentro", "activo", "medalla", "atras"]
+    assert len(next(s for e in espero for s in e[1] if s["tipo"] == "medalla")["equipo"]) in (3, 4)
     rutas = []
     for i, f in enumerate(fotos):
         rutas.append(str(tmp_path / f"{i}.bin"))
