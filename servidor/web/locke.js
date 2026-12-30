@@ -1,7 +1,6 @@
 // La vista de un locke: jugadores, rutas, niveles, cementerio, cajas, historial y chat. La usan la web (app.js) y la app para jugar (jugar/app.js).
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { visor } from "./directo.js";
-import { pendientes, pestanaTorneos, trofeos } from "./torneo.js";
 
 export function h(tipo, props, ...hijos) {
   const [t, ...cl] = tipo.split("."), e = document.createElement(t);
@@ -22,24 +21,22 @@ const lugar = n => T.lugares[n] || (n >= 2000 ? "Intercambio o regalo" : "Lugar 
 const sprite = (n, muerto, shiny) => h("img.sprite" + (muerto ? ".muerto" : ""), {
   src: `https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/versions/generation-iv/heartgold-soulsilver/${shiny ? "shiny/" : ""}${n}.png`, alt: "", loading: "lazy", width: 80, height: 80 });      // los del propio juego
 const cuando = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const soloDia = t => new Date(t * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 const reloj = s => `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`;
 const bits = n => { let c = 0; for (; n; n &= n - 1) c++; return c; };
 
 // --- equipo para Showdown ---
 let S = null;
-/** `equipo`: el que quedó apuntado al empezar un torneo, si no es el de ahora. */
-async function verShowdown(j, equipo) {
+async function verShowdown(j) {
   const { exportar } = await import("/showdown.js");
   S ??= await (await fetch("/showdown.json")).json();
-  const muertos = new Set(equipo ? [] : datos.muertes.filter(m => m.usuario === j.id).map(m => m.uid));
-  const { texto, avisos } = exportar(equipo || j.estado.equipo, muertos, T, S, j.gen);
+  const muertos = new Set(datos.muertes.filter(m => m.usuario === j.id).map(m => m.uid));
+  const { texto, avisos } = exportar(j.estado.equipo, muertos, T, S, j.gen);
   const formato = g => g === 9 ? [h("b", {}, "Custom Game"), " (el de S/V Singles)"] : h("b", {}, `[Gen ${g}] Custom Game`);
   const copiar = h("button.principal", { onclick: async () => {
     try { await navigator.clipboard.writeText(area.value); copiar.textContent = "Copiado"; } catch { area.select(); }
   } }, "Copiar");
   const area = h("textarea", { readOnly: true, rows: 12, value: texto, "aria-label": "Equipo para Showdown", spellcheck: false });
-  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`), equipo && h("p.suave", {}, "Es el que tenía al empezar el torneo."),
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`),
     texto ? [area, copiar, h("ol.pasos", {},
       h("li", {}, "En ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), ", abre Teambuilder, crea un equipo, pulsa Import/Export y pega el texto."),
       h("li", {}, "Poneos los dos un nombre en «Choose name». Uno pulsa «Find a user», escribe el nombre del otro y pulsa «Challenge»."),
@@ -91,23 +88,11 @@ function anular(tipo, id) {
 }
 
 /** Cada jugador, siempre con su color. */
-const color = u => ".j" + (datos.jugadores.find(j => j.id === u)?.color ?? 0);
+const color = u => ".j" + Math.max(0, datos.jugadores.findIndex(j => j.id === u)) % 8;
 const chapa = j => h("span.chapa" + color(j.id), {}, j.nombre);
 function medallas(e) {
   const n = bits(e.medallas), pinta = l => l.map(i => h("i" + (e.medallas >> i & 1 ? ".si" : ""), { title: `Medalla ${T.topes[i].medalla}` }));
   return h("div.medallas", { role: "img", "aria-label": n === 1 ? "1 medalla" : `${n} medallas` }, pinta(JOHTO), e.medallas >> 8 > 0 && pinta(KANTO));
-}
-
-/** Qué es el SOT y de dónde sale el de cada uno. */
-function verSot(j) {
-  const de = uid => j.estado.equipo.find(m => m.uid === uid), suma = j.fuerza.reduce((s, x) => s + x.total, 0), mayor = Math.max(...j.fuerza.map(x => x.total));
-  const barra = x => { const i = h("i", {}); i.style.width = x / mayor * 100 + "%"; return h("span.vida", { "aria-hidden": "true" }, i); };
-  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `SOT de ${j.nombre}: ${j.sot}`),
-    h("p", {}, "SOT es la fuerza del equipo (strength of team), en puntos como los del ELO. Solo cuenta las estadísticas de los vivos que lleva encima, con su nivel, IV, EV y naturaleza. Un equipo recién empezado ronda los 1000, y tener el doble de estadísticas que otro son unos 240 puntos más."),
-    h("table.num.ivs", {}, h("tbody", {}, j.fuerza.map(x => h("tr", {}, h("th", { scope: "row" }, unMon(de(x.uid))), h("td", {}, x.total), h("td", {}, barra(x.total)))), h("tr", {}, h("th", { scope: "row" }, h("b", {}, "Total")), h("td", {}, h("b", {}, suma)), h("td", {})))),
-    j.gen === 0 && h("p.suave", {}, "Es aproximado: su ROM tiene las estadísticas base aleatorias."),
-    h("button", { onclick: () => ficha.close() }, "Cerrar")));
-  ficha.showModal();
 }
 
 function tarjetaJugador(j) {
@@ -116,10 +101,9 @@ function tarjetaJugador(j) {
   const n = datos.muertes.filter(x => x.usuario === j.id).length;
   const equipo = e.equipo, cifra = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
   return h("section.panel.jugador" + color(j.id) + (j.conectado ? ".jugando-ya" : ""), {},
-    h("div.fila.entre", {}, h("h2", {}, h("span.punto" + (j.conectado ? ".si" : ""), { title: j.conectado ? "Jugando ahora" : "Desconectado" }), h("span", { title: j.nombre }, j.nombre), trofeos(h, datos.torneos, j.id, soloDia)),
-      j.sot !== null && h("button.sot", { title: "Fuerza del equipo", onclick: () => verSot(j) }, h("small", {}, "SOT"), " ", h("b.num", {}, j.sot))),
-    h("div.fila.entre", {}, j.estado ? h("p.suave", {}, j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto)) : h("p.suave", {}, "Aún no ha empezado"),
+    h("div.fila.entre", {}, h("h2", {}, h("span.punto" + (j.conectado ? ".si" : ""), { title: j.conectado ? "Jugando ahora" : "Desconectado" }), j.nombre),
       avisos > 0 && h("button.avisos", { onclick: () => { pestana = "historial"; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, avisos === 1 ? "1 aviso" : `${avisos} avisos`)),
+    j.estado ? h("p.suave", {}, j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto)) : h("p.suave", {}, "Aún no ha empezado"),
     h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"))),
     h("div", {}, topeDe(e), !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada")),
     h("div.equipo", {}, [...Array(6)].map((_, i) => equipo[i] ? tarjetaMon(j.id, equipo[i]) : h("div.mon.vacio", {}))),
@@ -211,9 +195,9 @@ const cajasVistas = new Map();
 const tumba = m => h("div.tumba", {}, sprite(m.especie, true),
   h("b", {}, m.mote || especie(m.especie)), h("span", {}, `${especie(m.especie)}, nivel ${m.nivel}`),
   h("span.suave", {}, lugar(m.lugar)), m.rival && h("span.suave", {}, `Contra ${especie(m.rival)}`), h("span.suave", {}, cuando(m.momento)), anular("muerte", m.id));
-/** Una parcela por jugador, en el mismo orden que las tarjetas. */
+/** Una parcela por jugador, primero quien más ha perdido. */
 function cementerio() {
-  const l = datos.jugadores.map(j => ({ j, suyas: datos.muertes.filter(m => m.usuario === j.id).reverse() })), vivos = l.filter(x => !x.suyas.length && x.j.estado);
+  const l = datos.jugadores.map(j => ({ j, suyas: datos.muertes.filter(m => m.usuario === j.id).reverse() })).sort((a, b) => b.suyas.length - a.suyas.length), vivos = l.filter(x => !x.suyas.length && x.j.estado);
   if (!datos.muertes.length) return h("p.panel.vacia", {}, "Nadie ha perdido un Pokémon todavía.");
   return h("div.caja", {}, l.filter(x => x.suyas.length).map(({ j, suyas }) => h("section.panel.parcela" + color(j.id), {}, h("h2", {}, j.nombre, h("small", {}, suyas.length === 1 ? "1 muerto" : `${suyas.length} muertos`)), h("div.tumbas", {}, suyas.map(tumba)))),
     vivos.length > 0 && h("p.panel.fila", {}, "Sin bajas por ahora: ", vivos.map(x => chapa(x.j))));
@@ -251,9 +235,6 @@ const FRASE = {
   aviso_nivel: d => `se ha pasado del nivel máximo de ${T.topes[d.medalla].lider} (${d.tope}). Antes del combate llevaba a ${d.mons.map(m => `${m.mote || especie(m.especie)} a nivel ${m.nivel}`).join(", ")}`,
   intercambio: d => `y ${quien(d.con)} han hecho un intercambio: da a ${unMon(d.da)} y recibe a ${unMon(d.recibe)}`,
   aviso_clon: d => `vuelve a tener a ${d.mote || especie(d.especie)}, que ya había cambiado con otro jugador. Ha seguido desde una partida de antes del intercambio`,
-  torneo: d => `organiza un torneo de Showdown con ${d.jugadores} jugadores`,
-  torneo_gana: d => `gana el torneo de Showdown, con ${d.jugadores} jugadores. En la final vence a ${quien(d.contra)}`,
-  torneo_cancelado: () => "cancela el torneo de Showdown que estaba en marcha",
   aviso_trucos: () => "tiene activados los trucos de melonDS",
 };
 const aclarado = x => datos.historial.find(y => (y.tipo === "repetido" || y.tipo === "revisado") && y.datos.aviso === x.id);
@@ -267,16 +248,14 @@ const revisar = x => admin && esAviso(x) && h("button.liso", { onclick: async ()
   if (motivo) try { await api(`/lockes/${datos.locke.id}/revisar`, { aviso: x.id, motivo }); refrescar(); } catch (e) { alert(e.message); }
 } }, "Dar por revisado");
 const dia = t => new Date(t * 1000).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, c => c.toUpperCase()), hora = t => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const SIGNO = { torneo: "⚔\uFE0E", torneo_gana: "★", torneo_cancelado: "✕", empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
+const SIGNO = { empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
 const senal = x => x.datos.especie && x.tipo !== "anulado" ? sprite(x.datos.especie, x.tipo === "muerte" || x.tipo === "aviso_muerto_usado", x.datos.shiny)
-  : h("span.signo" + (x.tipo === "medalla" || x.tipo === "torneo_gana" ? ".oro" : x.tipo.startsWith("aviso_") ? ".mal" : ""), { "aria-hidden": "true" }, SIGNO[x.tipo] || "!");
+  : h("span.signo" + (x.tipo === "medalla" ? ".oro" : x.tipo.startsWith("aviso_") ? ".mal" : ""), { "aria-hidden": "true" }, SIGNO[x.tipo] || "!");
 const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.sucesos", {}, datos.historial.map((x, i, l) => h("li" + (i && dia(l[i - 1].momento) === dia(x.momento) ? "" : ".dia"), { "data-dia": dia(x.momento) }, senal(x),
   h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b" + color(x.usuario), {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && (aclarado(x).tipo === "revisado" ? " (revisado)" : " (aclarado: el primero era un repetido)"), " ", aclarar(x), " ", revisar(x)), h("small.num", {}, hora(x.momento))))))
   : h("p.panel.vacia", {}, "Aquí quedará escrito todo lo que pase.");
 
-const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: soloDia, refrescar: refrescarYa, chapa: (u, n) => h("span.chapa" + color(u), {}, n),
-  showdown: (j, equipo) => verShowdown({ ...j, gen: datos.jugadores.find(x => x.id === j.id)?.gen ?? null }, equipo).catch(x => alert(x.message)) }, datos);
-const PESTANAS = { rutas: ["Rutas", rutas], torneos: ["Torneos", torneos], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], intercambios: ["Intercambios", intercambios], historial: ["Historial", historial] };
+const PESTANAS = { rutas: ["Rutas", rutas], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], intercambios: ["Intercambios", intercambios], historial: ["Historial", historial] };
 
 // --- chat ---
 const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Escribe un mensaje", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" });
@@ -302,7 +281,7 @@ function pintarChat() {
   if (abajo) lista.scrollTop = lista.scrollHeight;
 }
 
-const porContestar = () => datos.intercambios.filter(x => x.a === datos.yo && x.estado === "propuesto").length, PENDIENTE = { intercambios: porContestar, torneos: () => pendientes(datos) };
+const porContestar = () => datos.intercambios.filter(x => x.a === datos.yo && x.estado === "propuesto").length;
 function pintarLocke() {
   const ya = datos.jugadores.filter(j => j.conectado).length, dato = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
   portada.replaceChildren(h("div", {}, volver?.(), h("h1", {}, datos.locke.nombre), h("p.cifras", {}, dato(datos.jugadores.length, datos.jugadores.length === 1 ? "jugador" : "jugadores"), dato(ya, "jugando ahora"),
@@ -310,11 +289,11 @@ function pintarLocke() {
   const lado = zona.querySelector(".jugadores")?.scrollLeft || 0;       // en el móvil se pasan de lado a lado: que no salte al actualizarse
   zona.replaceChildren(
     ...[!datos.locke.comun && !datos.locke.roms && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
-    datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores."),
+    datos.jugadores.length ? h("div.jugadores", {}, [...datos.jugadores].sort((a, b) => !a.estado - !b.estado).map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores."),
     datos.jugadores.some(j => j.conectado && !j.en_directo) && h("small", {}, "En directo solo se ve a quien juega desde el navegador o el móvil.")].filter(Boolean));
   if (lado) zona.querySelector(".jugadores")?.scrollTo({ left: lado, behavior: "instant" });
   const x = pestanas.scrollLeft;
-  pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, PENDIENTE[k]?.() > 0 && h("span.cuenta", { "aria-label": `${PENDIENTE[k]()} por contestar` }, PENDIENTE[k]()))));
+  pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, k === "intercambios" && porContestar() > 0 && h("span.cuenta", { "aria-label": `${porContestar()} por contestar` }, porContestar()))));
   pestanas.scrollLeft = x;
   if (puesta !== pestana) { puesta = pestana; const a = pestanas.querySelector("[aria-selected=true]"); a && (pestanas.scrollLeft = a.offsetLeft - 40); }
   hoja.replaceChildren(PESTANAS[pestana][1]());

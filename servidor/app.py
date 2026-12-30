@@ -10,9 +10,8 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import torneo as cuadro, tratos, validar as v
+from . import tratos, validar as v
 from .db import Base
-from .fuerza import estadisticas, sot, vivos
 from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
 from .reglas import anotar, aplicar, era_repetido
 from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
@@ -338,61 +337,6 @@ def crear_app(carpeta, hosts=()):
         avisar(l["id"], nuevos)
         return JSONResponse(dict(faltan=faltan))
 
-    def jugadores(l):
-        """Todos los del locke con lo último que se sabe de ellos, de más a menos fuerte. El color de cada uno no depende de ese orden."""
-        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto,r.id rom,r.gen FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
-                      "LEFT JOIN roms r ON r.usuario=u.id AND r.locke=? "
-                      "WHERE j.locke IS NOT NULL OR u.id IN (SELECT usuario FROM miembros WHERE locke=?) ORDER BY u.nombre", l["id"], l["id"], l["id"])
-        muertos = {}
-        for x in db.todo("SELECT usuario,uid FROM muertes WHERE locke=? AND anulado=0", l["id"]):
-            muertos.setdefault(x["usuario"], set()).add(x["uid"])
-        for i, j in enumerate(jug):
-            j["estado"] = json.loads(j["estado"]) if j["estado"] else None
-            j["rom"], j["gen"], j["color"] = bool(l["parche"] or j["rom"]), l["gen"] if l["parche"] else j["gen"], i % 8
-            j["vivos"] = vivos(j["estado"], muertos.get(j["id"], ()))
-            j["sot"] = sot(j["vivos"], j["gen"])
-        return sorted(jug, key=lambda j: (-(j["sot"] or 0), not j["estado"]))
-
-    async def torneo(req):
-        """Sin número, el administrador organiza uno. Con él, un jugador dice quién ganó su combate; el administrador también puede decidirlo o cancelar el torneo."""
-        u = mira(req)
-        l = el_locke(req, u)
-        if not lim_trato.permite(u["id"]):
-            raise HTTPException(429, "Vas muy rápido. Espera un momento.")
-        n, d, nuevos = req.path_params.get("torneo"), await cuerpo(req, 4096), []
-        if n is None:
-            d = v.dic(d, dict(jugadores=lambda x: v.lista(x, cuadro.MAXIMO, v.rango(1, 2**53))))
-        else:
-            d = v.dic(d, dict(ronda=v.rango(1, 6), hueco=v.rango(0, 31), ganador=v.rango(1, 2**53), decidir=v.booleano, cancelar=v.booleano), ("ronda", "hueco", "ganador", "decidir", "cancelar"))
-            if set(d) - {"decidir"} != {"ronda", "hueco", "ganador"} and d != {"cancelar": True}:
-                raise v.Invalido("Datos no válidos")
-        if (n is None or d.get("decidir") or "cancelar" in d) and not u["admin"]:
-            raise HTTPException(403, "Solo para el administrador")
-        with db.tx() as c:
-            if n is None:
-                if c.execute("SELECT 1 FROM torneos WHERE locke=? AND estado='abierto'", (l["id"],)).fetchone():
-                    raise HTTPException(409, "Ya hay un torneo en marcha. Acabadlo o cancélalo antes.")
-                dentro = {f["usuario"] for f in c.execute("SELECT usuario FROM miembros WHERE locke=?", (l["id"],))} & set(d["jugadores"])
-                van = [(j["id"], j["sot"], j["vivos"]) for j in jugadores(l) if j["id"] in dentro and j["vivos"]]
-                if len(van) < len(set(d["jugadores"])):
-                    raise HTTPException(409, "Alguno ya no tiene ningún Pokémon vivo en el equipo o no está en el locke.")
-                if len(van) < cuadro.MINIMO:
-                    raise HTTPException(409, "Hacen falta al menos dos jugadores.")
-                cuadro.crear(c, l["id"], u["id"], van, nuevos)
-            else:
-                x = c.execute("SELECT * FROM torneos WHERE id=? AND locke=? AND estado<>'cancelado'", (n, l["id"])).fetchone()
-                if not x:
-                    raise HTTPException(404, "Ese torneo no existe")
-                if x["estado"] != "abierto":
-                    raise HTTPException(409, "Ese torneo ya ha acabado.")
-                if "cancelar" in d:
-                    c.execute("UPDATE torneos SET estado='cancelado',momento=? WHERE id=?", (int(time.time()), n))
-                    anotar(c, l["id"], u["id"], "torneo_cancelado", {}, nuevos)
-                elif malo := cuadro.resultado(c, x, u["id"], d["ronda"], d["hueco"], d["ganador"], d.get("decidir", False), nuevos):
-                    raise HTTPException(409, malo)
-        avisar(l["id"], nuevos)
-        return JSONResponse({})
-
     async def recibir(req, guardar):
         """Guarda un parche subido. `guardar(c, d)` lo apunta dentro de una transacción y devuelve los ficheros que sobran."""
         base, final = v.sha(req.headers.get("x-base")), v.sha(req.headers.get("x-final"))
@@ -471,16 +415,19 @@ def crear_app(carpeta, hosts=()):
         u = mira(req)
         l = el_locke(req, u)
         ahora = int(time.time())
-        jug = jugadores(l)
+        jug = db.todo("SELECT u.id,u.nombre,j.estado,j.visto,r.id rom,r.gen FROM usuarios u LEFT JOIN jugadores j ON j.usuario=u.id AND j.locke=? "
+                      "LEFT JOIN roms r ON r.usuario=u.id AND r.locke=? "
+                      "WHERE j.locke IS NOT NULL OR u.id IN (SELECT usuario FROM miembros WHERE locke=?) ORDER BY u.nombre", l["id"], l["id"], l["id"])
         for j in jug:
-            j["fuerza"] = [dict(uid=m["uid"], total=sum(estadisticas(m, j["gen"]))) for m in j.pop("vivos")]
+            j["estado"] = json.loads(j["estado"]) if j["estado"] else None
+            j["rom"], j["gen"] = bool(l["parche"] or j["rom"]), l["gen"] if l["parche"] else j["gen"]
             j["conectado"] = bool(j["visto"] and ahora - j["visto"] < 45)
             j["en_directo"] = bool(pantallas.viva(l["id"], j["id"]))
         his = db.todo("SELECT id,usuario,momento,tipo,datos FROM historial WHERE locke=? ORDER BY id DESC LIMIT 150", l["id"])
         for x in his:
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
-            yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado", "intercambios")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his, torneos=cuadro.lista(db, l["id"]),
+            yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado", "intercambios")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
             mensajes=db.todo("SELECT m.id,m.usuario,u.nombre,m.momento,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? ORDER BY m.id DESC LIMIT 100", l["id"])[::-1],
             intercambios=[dict(x, doy=json.loads(x["doy"]), pido=json.loads(x["pido"])) for x in db.todo(
                 "SELECT id,de,a,doy,pido,estado,momento FROM intercambios WHERE locke=? AND estado<>'cancelado' ORDER BY estado='hecho', id DESC LIMIT 60", l["id"])],
@@ -794,7 +741,6 @@ def crear_app(carpeta, hosts=()):
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]), Route(L + "/intercambios", permitir, methods=["POST"]),
         Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
-        Route(L + "/torneo", torneo, methods=["POST"]), Route(L + "/torneo/{torneo:int}", torneo, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente/pase", pase, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
