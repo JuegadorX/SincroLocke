@@ -1,7 +1,9 @@
-// Lo único que la app escribe en la memoria del juego: el Repartir Experiencia y una MT de Destello, para todos.
+import { nivel } from "./lector.js";
+
+// Lo único que la app escribe en la memoria del juego: el Repartir Experiencia y una MT de Destello, para todos, y Carameloraros por cada medalla.
 // Ni la ROM ni la partida guardada se tocan: entran en la partida cuando el jugador guarda, como cualquier otro objeto.
 // Si al randomizar ninguna MT enseña Destello, se presta una que el jugador no tenga: lo enseña hasta que se gasta y luego vuelve a su ataque.
-export const REPARTIR = 216, MT1 = 328, DESTELLO = 148;
+export const CARAMELO = 50, REPARTIR = 216, MT1 = 328, DESTELLO = 148;
 const OBJETOS = [0, 165], MTS = [215, 101], CLAVE = [165, 50];       // bolsillos: primer hueco y cuántos
 const MO = [15, 19, 57, 70, 250, 249, 127, 431], CUANTAS = 92;       // movimientos de las ocho MO: van justo detrás de los de las MT
 const PRESTABLES = [90, 87, 58, 82, 83, 32, 42, 43, 27, 21, 10, 6, 44, 17];        // las que aprenden casi todas las especies
@@ -12,6 +14,33 @@ const busca = (p, [a, n], ids) => { for (let i = a; i < a + n; i++) if (ids.incl
 
 /** Cuántos hay en la mochila. */
 export const cuantos = (p, id) => { const i = busca(p, bolsillo(id), [id]); return i < 0 ? 0 : p.v.getUint16(hueco(p, i) + 2, true); };
+/** Quita uno. Si era el último, el resto del bolsillo se corre un hueco, como hace el juego. */
+export function gastar(p, id) {
+  const [a, n] = bolsillo(id);
+  let i = busca(p, [a, n], [id]);
+  if (i < 0) return;
+  const quedan = p.v.getUint16(hueco(p, i) + 2, true) - 1;
+  if (quedan > 0) return pon(p, i, id, quedan);
+  for (; i < a + n - 1 && cual(p, i); i++) pon(p, i, cual(p, i + 1), p.v.getUint16(hueco(p, i + 1) + 2, true));
+  if (i === a + n - 1) pon(p, i, 0, 0);
+}
+
+/** Hay ROM que suben el nivel con un Carameloraro y no lo quitan de la mochila: serían infinitos. Si el juego no lo resta, lo resta la app. */
+export class Caramelos {
+  paz = 0; niveles = null; gasto = null;
+  /** Se llama con cada lectura. Un caramelo sube justo un nivel, fuera de combate, y deja la experiencia en el mínimo de ese nivel. */
+  mirar(p, { en_combate, equipo }, curva) {
+    const hay = cuantos(p, CARAMELO), antes = this.niveles;
+    this.paz = en_combate ? 0 : this.paz + 1;
+    this.niveles = new Map(equipo.map(m => [m.uid, m.nivel]));
+    if (this.gasto && hay < this.gasto.hay) this.gasto = null;                       // lo ha restado el juego
+    else if (this.gasto && !--this.gasto.quedan) { this.gasto = null; gastar(p, CARAMELO); }
+    const justo = m => nivel(curva[m.especie], m.exp) === m.nivel && nivel(curva[m.especie], m.exp - 1) === m.nivel - 1;
+    if (antes && this.paz > 40 && this.hay && hay === this.hay && equipo.some(m => !m.huevo && antes.get(m.uid) === m.nivel - 1 && justo(m))) this.gasto = { hay, quedan: 4 };
+    this.hay = cuantos(p, CARAMELO);
+  }
+}
+
 /** ¿Puede sacar Pokémon del agua? Una caña, o la MO de Surf. */
 export const pesca = p => busca(p, CLAVE, [445, 446, 447]) >= 0 || busca(p, MTS, [422]) >= 0;
 
@@ -75,13 +104,13 @@ export const sitio = p => [0, 8, 12].map(k => p.v.getInt32(p.b[5] + k, true));
 export const anda = (a, b) => !!a && a[0] === b[0] && Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) === 1;
 
 /** Mete un objeto en la mochila como lo haría el juego: en el primer hueco, y las MT, por orden. */
-export function meter(p, id) {
+export function meter(p, id, mas = 1) {
   const [a, n] = bolsillo(id), ya = busca(p, [a, n], [id]);
-  if (ya >= 0) { const c = p.v.getUint16(hueco(p, ya) + 2, true); if (c < 99) pon(p, ya, id, c + 1); return c < 99; }
+  if (ya >= 0) { const c = p.v.getUint16(hueco(p, ya) + 2, true); const cabe = c + mas <= (a === MTS[0] ? 99 : 999); if (cabe) pon(p, ya, id, c + mas); return cabe; }
   let i = a;
   while (i < a + n && cual(p, i)) i++;
   if (i === a + n) return false;
   if (a === MTS[0]) for (; i > a && cual(p, i - 1) > id; i--) pon(p, i, cual(p, i - 1), p.v.getUint16(hueco(p, i - 1) + 2, true));
-  pon(p, i, id, 1);
+  pon(p, i, id, mas);
   return true;
 }

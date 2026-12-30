@@ -239,7 +239,7 @@ function jugar(l, clave) {
       ruta: () => [`${lugar}: te falta el Pokémon`, (d.repetido ? "El que te salió era repetido, así que cuenta el siguiente." : "El primero que salga es el que cuenta.") + (d.hierba ? "" : " Aquí solo salen en el agua.")],
       primero: () => [`${es(d.especie)} es el que cuenta`, `Es el primero de ${lugar}. ¡A por él!`],
       repetido: () => [`${es(d.especie)} está repetido`, `Ya tenías a ${es(d.tenia)}. Puedes saltártelo: contará el siguiente de ${lugar}.`],
-      regalo: () => ["Tienes un regalo en la mochila", d.objetos.map(o => o === 216 ? "El Repartir Exp." : `La MT${String(o - 327).padStart(2, "0")}, que te enseña Destello.`).join(" ")],
+      regalo: () => ["Tienes un regalo en la mochila", d.objetos.map(({ objeto: o, cuantos }) => o === 50 ? `${cuantos} Carameloraros: 10 por cada medalla.` : o === 216 ? "El Repartir Exp." : `La MT${String(o - 327).padStart(2, "0")}, que te enseña Destello.`).join(" ")],
     }[tipo]();
     nota.className = "recuerdo " + tipo; nota.replaceChildren(h("b", {}, titulo), h("span", {}, texto)); nota.hidden = false;
     if (tipo === "regalo") regalo = d;

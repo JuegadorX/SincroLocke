@@ -5,7 +5,7 @@ import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
-import { ajustar, anda, cuantos, DESTELLO, elegir, ensenan, meter, pesca, REPARTIR, sitio } from "./regalos.js";
+import { ajustar, anda, CARAMELO, Caramelos, cuantos, DESTELLO, elegir, ensenan, meter, pesca, REPARTIR, sitio } from "./regalos.js";
 import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
@@ -20,7 +20,7 @@ export class Juego {
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
-    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, alDecir: r => this.oye(r), corta: cortar });
+    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, alDecir: (r, tarde) => this.oye(r, tarde), corta: cortar });
     this.emision = new Emision(this, { id: locke.id, token, alMirar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
     try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
@@ -272,6 +272,7 @@ export class Juego {
     const { estado } = this.envio;
     if (!tarde && r.dar) {
       this.dar = r.dar;
+      this.caramelos = r.caramelos || 0;
       if (r.prestada !== this.prestada) { this.prestada = r.prestada; this.tenia = 1; this.menos = 0; }
     }
     if (r.lugar && r.lugar !== this.lugar) { this.lugar = r.lugar; this.recordado = false; }
@@ -287,7 +288,7 @@ export class Juego {
 
   /** Pone en la mochila lo que diga el servidor, solo mientras el jugador da un paso. */
   regalar(estado, sucesos) {
-    if (!this.dar.length || estado.en_combate) { this.sitio = null; return; }
+    if (!this.dar.length && !this.caramelos || estado.en_combate) { this.sitio = null; return; }
     const antes = this.sitio, p = this.partida;
     this.sitio = sitio(p);
     if (!anda(antes, this.sitio)) return;
@@ -298,10 +299,11 @@ export class Juego {
       if (x.prestada) { this.prestada = x.objeto; this.tenia = 1; ajustar(p, this.mts, x.objeto); }
       puestos.push(x);
     }
-    this.dar = [];
+    if (this.caramelos && meter(p, CARAMELO, this.caramelos)) puestos.push({ objeto: CARAMELO, prestada: false, cuantos: this.caramelos });
+    this.dar = []; this.caramelos = 0;
     if (!puestos.length) return;
     sucesos.push(...puestos.map(x => ({ tipo: "regalo", mapa: estado.mapa, tiempo: estado.tiempo, ...x })));
-    this.recuerda("regalo", { objetos: puestos.map(x => x.objeto) });
+    this.recuerda("regalo", { objetos: puestos });
   }
 
   llevan(estado) { return [...estado.equipo, ...(this.partida.cajas() || []).flatMap(c => c.mons)].map(m => m.objeto); }
@@ -328,11 +330,13 @@ export class Juego {
         this.partida = null;
         this.partida = new Partida(ram, this.curva);
         this.vigilante = new Vigilante(this.partida, this.memoria);
+        this.comidos = new Caramelos();
         this.sitio = null; this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
       }
       const [estado, sucesos] = this.vigilante.mirar();
       if (!estado) return;
       this.tiempo = estado.tiempo;
+      this.comidos.mirar(this.partida, estado, this.curva);
       this.prestar(estado, sucesos);
       this.regalar(estado, sucesos);
       let cajas = null;

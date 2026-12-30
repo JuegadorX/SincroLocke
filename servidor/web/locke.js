@@ -246,8 +246,9 @@ function topeDe(e) {
 function niveles() {
   const van = i => datos.jugadores.filter(j => j.estado && siguiente(j.estado.medallas) === i);
   const fila = i => { const t = T.topes[i], v = van(i); return h("tr" + (v.length ? ".ahora" : ""), {}, h("th", { scope: "row" }, t.lider, v.length > 0 && h("div.chapas", { title: "Van por aquí" }, v.map(chapa))), h("td.num", {}, h("b.nivel", {}, t.nivel)), h("td", {}, t.medalla || "Ninguna"), h("td", {}, t.sitio)); };
-  return h("div.caja", {}, h("p", {}, h("b", {}, "No puedes pasarte del nivel máximo de cada gimnasio. "), "Cuenta el equipo que llevas al empezar el combate contra el líder: subir de nivel durante esa pelea vale."),
-    h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Contra", "Nivel máximo", "Medalla", "Dónde"].map(x => h("th", {}, x)))), h("tbody", {}, [...JOHTO, LIGA, ...KANTO, ROJO].map(fila)))),
+  const medio = ([quien, nivel, sitio]) => h("tr.medio", {}, h("th", { scope: "row" }, quien), h("td.num", {}, nivel), h("td", {}, "Orientativo"), h("td", {}, sitio));
+  return h("div.caja", {}, h("p", {}, h("b", {}, "No puedes pasarte del nivel máximo de cada gimnasio. "), "Cuenta el equipo que llevas al empezar el combate contra el líder: subir de nivel durante esa pelea vale. En pequeño van los combates importantes de entre medias: su nivel es solo para que veas cómo vas, no te limita."),
+    h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, ["Contra", "Nivel máximo", "Medalla", "Dónde"].map(x => h("th", {}, x)))), h("tbody", {}, [...JOHTO, LIGA, ...KANTO, ROJO].flatMap(i => [...(T.intermedios[i] || []).map(medio), fila(i)])))),
     h("p.suave", {}, "Se comprueba solo al ganar cada medalla y, si alguien se pasó, sale un aviso. La Liga y Rojo no dan medalla, así que ahí no se comprueba. A Aníbal, Fredo y Yasmina, y a los de Kanto, puedes ir en otro orden: cuenta el nivel de cada uno."));
 }
 
@@ -342,7 +343,7 @@ const FRASE = {
   encuentro: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}${d.tenia ? `. Está repetido (ya tenía a ${especie(d.tenia)}), así que puede pasar al siguiente` : ""}`,
   repetido: d => `se ha saltado a ${especie(d.especie)} en ${lugar(d.lugar)} porque ya tenía a ${especie(d.tenia)}` + (d.cual ? ` y ha capturado al siguiente, ${especie(d.cual)}. Es válido: lo confirma ${d.por}` : ". Cuenta el siguiente"),
   captura: d => `captura a ${especie(d.especie)} en ${lugar(d.lugar)}`,
-  regalo: d => `recibe ${d.objeto === 216 ? "el Repartir Exp" : `la MT${String(d.objeto - 327).padStart(2, "0")} con Destello`}`,
+  regalo: d => `recibe ${d.objeto === 50 ? `${d.cuantos} Carameloraros por sus medallas` : d.objeto === 216 ? "el Repartir Exp" : `la MT${String(d.objeto - 327).padStart(2, "0")} con Destello`}`,
   muerte: d => `pierde a ${d.mote || especie(d.especie)} (${especie(d.especie)}, nivel ${d.nivel}) en ${lugar(d.lugar)}${d.rival ? ` contra ${especie(d.rival)}` : ""}`,
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
   anulado: d => `tenía anotad${d.que === "muerte" ? "a una muerte" : "o un encuentro"} (${especie(d.especie)}, ${lugar(d.lugar)}) que ${d.por} ha anulado: ${d.motivo}`,

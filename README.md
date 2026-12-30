@@ -44,6 +44,10 @@ Las ROM randomizadas cambian lo que enseñan las MT. Si alguna de la suya enseñ
 
 No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del emulador (`servidor/web/jugar/regalos.js`), y los objetos quedan en la partida cuando el jugador guarda. Se dan una vez. Si vuelve a un punto anterior, los recibe de nuevo, y si muere un Pokémon que sabía Destello, recibe otra MT. Queda anotado en el historial.
 
+### Carameloraros por medalla
+
+Cada medalla da **10 Carameloraros**. El servidor cuenta las medallas que lleva el jugador y los que ya ha recibido, y la app le pone los que falten al dar un paso, así que las medallas de antes también cuentan. Si vuelve a un punto anterior de la partida, los recibe de nuevo. La cantidad es `CARAMELOS` en `servidor/reglas.py`. Algunas ROM suben el nivel con un Carameloraro pero no lo quitan de la mochila; en ese caso lo resta la app. El nivel máximo de cada gimnasio sigue valiendo igual.
+
 ### Ver la pantalla de otro en directo
 
 Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando esa persona está jugando. Puedes abrir hasta cuatro a la vez y poner cualquiera a pantalla completa. Van las dos pantallas, sin sonido, a unas 5 imágenes por segundo o menos según la conexión y el dispositivo. Cualquiera del locke puede mirar sin pedir permiso, y quien juega ve cuántos le miran junto al botón ☰.
@@ -163,7 +167,7 @@ Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contras
 | Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |
 | Quedarse sin internet | Se guarda todo y se envía al volver la conexión |
 
-El nivel máximo de cada gimnasio es el del Pokémon más alto del líder en el HeartGold original. Si tu randomizador cambia los niveles de los entrenadores, cambia también `topes` en `servidor/web/tablas.json`. La Liga y Rojo salen en la tabla, pero no se comprueban porque no dan medalla.
+El nivel máximo de cada gimnasio es el del Pokémon más alto del líder en el HeartGold original. Si tu randomizador cambia los niveles de los entrenadores, cambia también `topes` en `servidor/web/tablas.json`. La Liga y Rojo salen en la tabla, pero no se comprueban porque no dan medalla. Los combates intermedios (`intermedios`) también son los del juego original y solo orientan.
 
 Los avisos no castigan a nadie: el grupo decide. El administrador puede dar uno por revisado en el historial, escribiendo el motivo: deja de salir junto al jugador, pero no se borra. Un cierre inesperado del emulador también puede provocar uno.
 

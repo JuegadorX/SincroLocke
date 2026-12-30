@@ -207,6 +207,15 @@ assert(!r.cuantos(p, 216) && !r.cuantos(p, 417) && !r.pesca(p)); assert(r.meter(
 assert.deepEqual(mira(0, 3), [[17, 3], [216, 1], [0, 0]]); assert.deepEqual(mira(215, 5), [[330, 2], [417, 1], [418, 1], [420, 1], [0, 0]]);
 assert.deepEqual(r.elegir(p, mts, []), { objeto: 414, prestada: true });                      // si ya tiene la 90, otra
 assert(r.meter(p, 417)); assert.equal(r.cuantos(p, 417), 2);
+assert(r.meter(p, 50, 20) && r.meter(p, 50, 10)); assert.equal(r.cuantos(p, 50), 30); assert(r.meter(p, 50, 969) && !r.meter(p, 50, 1)); assert.equal(r.cuantos(p, 50), 999);
+const curva = [0, 0], mon = (nivel, mas = 0) => ({ uid: "a", especie: 1, nivel, exp: nivel ** 3 + mas }), c = new r.Caramelos();
+const ve = (m, k = 1, en_combate = false) => { while (k--) c.mirar(p, { en_combate, equipo: [m] }, curva); return r.cuantos(p, 50); };
+ve(mon(6, 50), 60); assert.equal(ve(mon(7), 10), 998);                                       // la ROM no lo resta: lo resta la app, una vez
+ve(mon(7), 60); ve(mon(8)); r.gastar(p, 50); assert.equal(ve(mon(8), 20), 997);              // lo resta el juego: la app no
+ve(mon(8, 9), 5, true); assert.equal(ve(mon(9), 60), 997);                                   // subió combatiendo
+assert.equal(ve(mon(10, 3), 60), 997);                                                       // no quedó justo en el mínimo del nivel: no fue un caramelo
+pon(1, 50, 1); pon(0, 17, 3); pon(1, 50, 1); pon(2, 79, 4); pon(3, 0, 0); r.gastar(p, 50); assert.deepEqual(mira(0, 4), [[17, 3], [79, 4], [0, 0], [0, 0]]);
+pon(1, 216, 1); pon(2, 50, 999);
 pon(165, 445, 1); assert(r.pesca(p)); for (let i = 0; i < 165; i++) pon(i, 20 + i, 1); assert(!r.meter(p, 216)); assert.deepEqual(mira(165, 1), [[445, 1]]);      // lleno: no pisa el bolsillo de al lado
 assert(r.anda([1, 5, 5], [1, 6, 5]) && !r.anda([1, 5, 5], [1, 5, 5]) && !r.anda([1, 5, 5], [2, 6, 5]) && !r.anda([1, 5, 5], [1, 9, 5]) && !r.anda(null, [1, 5, 5]));
 const rom = new Uint8Array(0x8000), w = new DataView(rom.buffer); w.setUint32(0x20, 0x4000, true); w.setUint32(0x28, 0x2000000, true); w.setUint32(0x2C, 0x1000, true);

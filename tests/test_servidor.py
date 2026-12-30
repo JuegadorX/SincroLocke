@@ -769,3 +769,28 @@ def test_objetos_para_todos(m):
     assert di(180, entrenador=8, equipo=[mon(objeto=216)]) == (["destello"], None)                 # ya lleva uno
     for malo in (dict(objeto=1), dict(objeto=420), dict(objeto=True), dict(tiempo=-1), dict(otro=1), dict(prestada=1)):
         assert m.manda(envio(190, sucesos=[dict(dict(tipo="regalo", mapa=33, objeto=216, tiempo=1, prestada=False), **malo)])).status_code == 400
+
+
+def test_caramelos_por_medalla(m):
+    def di(t, medallas, *dados, **k):
+        suc = [dict(tipo="regalo", mapa=33, objeto=50, tiempo=x, prestada=False, cuantos=n) for n, x in dados]
+        return m.manda(envio(t, medallas=medallas, sucesos=suc, **k)).json()["caramelos"]
+    assert di(100, 0) == 0
+    assert di(110, 0b101) == 20                                              # las que ya tenía también cuentan
+    assert di(120, 0b101, (20, 115)) == 0 == di(121, 0b101, (20, 115))       # repetir el envío no lo duplica
+    assert [h["datos"] for h in m.ver()["historial"] if h["tipo"] == "regalo"] == [dict(objeto=50, cuantos=20)]
+    assert di(130, 0b111) == 10 and di(140, 0b111, (10, 135)) == 0           # una medalla más
+    assert di(125, 0b101) == 0 and di(141, 0b111) == 10                      # vuelve a antes de la última: se le dan otra vez, y solo esos
+    assert di(150, 0xFFFF) == 140
+    assert di(160, 1, entrenador=8) == 10                                    # partida nueva
+    r = m.manda(dict(envio(170, entrenador=8, medallas=1, sucesos=[dict(tipo="regalo", mapa=33, objeto=50, tiempo=165, prestada=False, cuantos=10)]), cajas=[dict(nombre="CAJA 1", mons=[])])).json()
+    assert r["dar"] == ["repartir", "destello"] and r["caramelos"] == 0      # los caramelos no cuentan como los otros regalos
+    for malo in (0, 161, True, "10"):
+        assert m.manda(envio(180, sucesos=[dict(tipo="regalo", mapa=33, objeto=50, tiempo=1, prestada=False, cuantos=malo)])).status_code == 400
+
+
+def test_intermedios():
+    import json
+    from servidor.app import WEB, TOPES
+    I = json.load(open(f"{WEB}/tablas.json", encoding="utf8"))["intermedios"]
+    assert I["2"] == [["Tu rival", "18", "Pueblo Azalea"]] and all(int(i) < len(TOPES) and len(x) == 3 for i, l in I.items() for x in l)

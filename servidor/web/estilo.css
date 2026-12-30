@@ -184,6 +184,7 @@ tbody th { position: sticky; left: 0; z-index: 1; background: var(--hoja); font-
 .nada { color: var(--suave); opacity: .6; }
 .nivel { font-size: 1.3rem; }
 tr.ahora > * { background: var(--oro-fondo); }
+tr.medio > * { padding-block: .12rem; font-size: .82rem; font-weight: 400; color: var(--suave); } tr.medio th { padding-left: 1.6rem; }
 
 .tumbas { display: grid; gap: 1rem .9rem; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); }
 .parcela { border-left: 5px solid var(--suyo); } .parcela h2 { color: var(--suyo); display: flex; align-items: baseline; gap: .7rem; }

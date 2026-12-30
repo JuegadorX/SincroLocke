@@ -2,6 +2,8 @@
 import { leer, poner } from "./almacen.js";
 import { pedir, SinRed } from "./red.js";
 
+const deRegalos = s => s.tipo === "regalo" || s.tipo === "gastada";
+
 export class Envio {
   constructor({ id, clave, token, avisa, corta, alChat = () => {}, alDecir = () => {} }) {
     Object.assign(this, { alChat, alDecir, kChat: "chat/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
@@ -25,13 +27,14 @@ export class Envio {
     const otro = this.estado?.mapa !== estado.mapa;
     this.estado = estado;
     if (cajas) this.cajas = cajas;
+    if (sucesos.some(deRegalos)) this.dados = (this.dados || 0) + 1;
     if (sucesos.length) { this.cola.push(...sucesos); this.guardar(); }
     if (sucesos.length || otro) this.despierta();       // al cambiar de sitio también: hay que saber si falta el Pokémon de esa ruta
   }
 
   /** Un envío. `urgente`: la app se va a segundo plano, así que tiene que ser pequeño y sobrevivir a la página. */
   async mandar(urgente) {
-    const { estado, cajas } = this, sucesos = this.cola.slice(0, urgente ? 40 : 100);
+    const { estado, cajas } = this, sucesos = this.cola.slice(0, urgente ? 40 : 100), dados = this.dados;
     if (!estado || this.cortado) return;
     const datos = { seguido: this.seguido, trucos: false, estado, sucesos, turno: this.turno };
     if (!urgente && cajas && cajas !== this.mandado.cajas) datos.cajas = cajas;
@@ -42,7 +45,7 @@ export class Envio {
     this.seguido = true;
     const enviados = new Set(sucesos);
     this.cola = this.cola.filter(s => !enviados.has(s));
-    if (!urgente) this.alDecir(r, this.cola.some(s => s.tipo === "regalo" || s.tipo === "gastada"));       // si queda alguno por mandar, lo que diga de los regalos ya no vale
+    if (!urgente) this.alDecir(r, dados !== this.dados || this.cola.some(deRegalos));       // si ha recibido alguno desde que se mandó, lo que diga de los regalos ya no vale
     if (sucesos.length) await this.guardar();
     this.avisa("bien", `En directo. Último envío a las ${new Date().toLocaleTimeString("es-ES")}.`);
   }
