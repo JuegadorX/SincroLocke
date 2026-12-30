@@ -50,15 +50,7 @@ def rango(lo, hi):
     return lambda v: ent(v, lo, hi)
 
 
-def uno_de(*valores):
-    def f(v):
-        if type(v) is not int or v not in valores:
-            raise Invalido("valor no válido")
-        return v
-    return f
-
-
-REPARTIR, MT_DESTELLO = 216, 397                      # los objetos que la app da a todos
+REPARTIR, MTS = 216, (328, 419)                       # lo que la app da a todos: el Repartir Experiencia y una MT, de la 1 a la 92
 uid = patron(r"[0-9a-f]{8}s?", "identificador no válido")
 sha = patron(r"[0-9a-f]{64}", "huella no válida")
 turno = patron(r"[0-9a-f]{32}", "turno no válido")
@@ -105,7 +97,9 @@ def _suceso(v):
     if t == "medalla":
         return dic(v, comun | dict(medalla=rango(0, 15), equipo=lambda x: lista(x, 6, lambda y: dic(y, {k: _MON[k] for k in ("uid", "especie", "mote", "nivel")}))))
     if t == "regalo":
-        return dic(v, comun | dict(objeto=uno_de(REPARTIR, MT_DESTELLO), tiempo=rango(0, 1000 * 3600)))
+        return dic(v, comun | dict(objeto=lambda x: x if type(x) is int and x == REPARTIR else ent(x, *MTS), tiempo=rango(0, 1000 * 3600), prestada=booleano))
+    if t == "gastada":
+        return dic(v, comun | dict(objeto=rango(*MTS), tiempo=rango(0, 1000 * 3600)))
     raise Invalido("suceso desconocido")
 
 

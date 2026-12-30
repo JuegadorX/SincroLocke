@@ -40,9 +40,9 @@ export class Envio {
     else this.alChat(r.nuevos || 0);
     this.mandado = { fijo: fijo(estado), cajas: datos.cajas || this.mandado.cajas, t: performance.now() };
     this.seguido = true;
-    if (!urgente) this.alDecir(r);
     const enviados = new Set(sucesos);
     this.cola = this.cola.filter(s => !enviados.has(s));
+    if (!urgente) this.alDecir(r, this.cola.some(s => s.tipo === "regalo" || s.tipo === "gastada"));       // si queda alguno por mandar, lo que diga de los regalos ya no vale
     if (sucesos.length) await this.guardar();
     this.avisa("bien", `En directo. Último envío a las ${new Date().toLocaleTimeString("es-ES")}.`);
   }

@@ -747,19 +747,25 @@ def test_avisa_de_que_es_repetido_y_de_que_cuenta_el_siguiente(m):
 
 
 def test_objetos_para_todos(m):
-    def di(t, *dados, cajas=(), **k):
-        d = envio(t, sucesos=[dict(tipo="regalo", mapa=33, objeto=o, tiempo=x) for o, x in dados], **k)
-        return m.manda(dict(d, cajas=[dict(nombre="CAJA 1", mons=list(cajas))])).json()["dar"]
+    def di(t, *dados, cajas=(), gastada=None, **k):
+        suc = [dict(tipo="regalo", mapa=33, objeto=o, tiempo=x, prestada=o != 216) for o, x in dados]
+        if gastada:
+            suc.append(dict(tipo="gastada", mapa=33, objeto=417, tiempo=gastada))
+        r = m.manda(dict(envio(t, sucesos=suc, **k), cajas=[dict(nombre="CAJA 1", mons=list(cajas))])).json()
+        return r["dar"], r["prestada"]
+    todo = ["repartir", "destello"]
     assert m.manda(envio(90)).json()["dar"] == []                            # aún no se sabe qué hay en el PC
-    assert di(100) == [216, 397]
-    assert di(110, (216, 105), (397, 105)) == [] == di(111, (216, 105), (397, 105))      # repetir el envío no lo duplica
+    assert di(100) == (todo, None)
+    assert di(110, (216, 105), (417, 105)) == ([], 417) == di(111, (216, 105), (417, 105))         # repetir el envío no lo duplica
     assert m.tipos().count("regalo") == 2
-    assert di(103) == [216, 397] and di(120, (216, 118), (397, 118)) == []   # ha vuelto a antes de recibirlos
+    assert di(103) == (todo, None) and di(120, (216, 118), (417, 118)) == ([], 417)                # ha vuelto a antes de recibirlos
     sabe = mon("0000000c", movs=[148], ps=0)
-    assert di(130, equipo=[mon(), dict(sabe, ps=20)]) == []
-    assert di(140, equipo=[mon(), sabe]) == [397]                            # ha muerto el que sabía Destello
-    assert di(150, (397, 145), cajas=[sabe]) == [] and di(160, cajas=[sabe]) == []       # una por cada muerto, no una cada vez que la gasta
-    assert di(170, entrenador=8) == [216, 397]                               # partida nueva
-    assert di(180, entrenador=8, equipo=[mon(objeto=216)]) == [397]          # ya lleva uno
-    for malo in (dict(objeto=1), dict(objeto=True), dict(tiempo=-1), dict(otro=1)):
-        assert m.manda(envio(190, sucesos=[dict(dict(tipo="regalo", mapa=33, objeto=216, tiempo=1), **malo)])).status_code == 400
+    vivo = [mon(), dict(sabe, ps=20)]
+    assert di(130, gastada=129, equipo=vivo) == ([], None)                   # la 90 vuelve a su ataque
+    assert di(125) == ([], 417) and di(131, gastada=131, equipo=vivo) == ([], None)                # ... salvo que vuelva a antes de gastarla
+    assert di(140, equipo=[mon(), sabe]) == (["destello"], None)             # ha muerto el que sabía Destello
+    assert di(150, (417, 145), cajas=[sabe]) == ([], 417) and di(160, gastada=155, cajas=[sabe]) == ([], None)      # una por cada muerto, no una cada vez que la gasta
+    assert di(170, entrenador=8) == (todo, None)                             # partida nueva
+    assert di(180, entrenador=8, equipo=[mon(objeto=216)]) == (["destello"], None)                 # ya lleva uno
+    for malo in (dict(objeto=1), dict(objeto=420), dict(objeto=True), dict(tiempo=-1), dict(otro=1), dict(prestada=1)):
+        assert m.manda(envio(190, sucesos=[dict(dict(tipo="regalo", mapa=33, objeto=216, tiempo=1, prestada=False), **malo)])).status_code == 400

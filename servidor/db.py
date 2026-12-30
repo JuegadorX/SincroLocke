@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS lockes(
   publico INTEGER NOT NULL DEFAULT 0, intercambios INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
-  entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER, regalos TEXT,     -- regalos: [[objeto, tiempo de juego], ...]
+  entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER, regalos TEXT,     -- regalos: lo que le ha dado la app
   PRIMARY KEY(locke, usuario));
 CREATE TABLE IF NOT EXISTS miembros(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),

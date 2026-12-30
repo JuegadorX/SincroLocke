@@ -38,9 +38,11 @@ Lo decide el servidor con las mismas reglas del historial, así que sin conexió
 
 ### Repartir Exp y Destello para todos
 
-Al dar unos pasos, cada jugador recibe en la mochila un **Repartir Exp** y la **MT70**. Las ROM randomizadas cambian lo que enseñan las MT y Destello se pierde, así que la app hace que la MT70 vuelva a enseñarlo. Su descripción en la mochila sigue siendo la del movimiento que le tocó.
+Al dar un paso, cada jugador recibe en la mochila un **Repartir Exp** y una **MT que enseña Destello**. Tiene que ser andando porque así es seguro que no está guardando ni con la mochila abierta.
 
-No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del emulador (`servidor/web/jugar/regalos.js`), y los objetos quedan en la partida cuando el jugador guarda. Se dan una vez. Si vuelve a un punto anterior, los recibe de nuevo, y si muere un Pokémon que sabía Destello, recibe otra MT70. Queda anotado en el historial.
+Las ROM randomizadas cambian lo que enseñan las MT. Si alguna de la suya enseña Destello, recibe esa. Si no, la app le presta una que no tenga, de un número que aprenden casi todas las especies: enseña Destello hasta que la gasta, y después ese número vuelve al ataque de su ROM. Si entretanto consigue una de verdad con el mismo número, la primera que use será Destello y la otra, su ataque. La descripción en la mochila es siempre la del ataque de su ROM.
+
+No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del emulador (`servidor/web/jugar/regalos.js`), y los objetos quedan en la partida cuando el jugador guarda. Se dan una vez. Si vuelve a un punto anterior, los recibe de nuevo, y si muere un Pokémon que sabía Destello, recibe otra MT. Queda anotado en el historial.
 
 ### Ver la pantalla de otro en directo
 

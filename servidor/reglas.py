@@ -1,7 +1,7 @@
 """Reglas del locke. Decide el servidor; la app de cada jugador solo cuenta lo que ve."""
 import json, time
 
-from .validar import MT_DESTELLO, REPARTIR
+from .validar import REPARTIR
 
 # Tipos de combate del juego que no cuentan como encuentro ni como muerte
 ENTRENADOR, ENLACE, FRENTE, PARQUE_COMPI, TUTORIAL, CASA_ENTRENADOR = 1, 4, 0x80, 0x200, 0x400, 0x2000
@@ -69,6 +69,11 @@ def _clonados(con, L, U, mons):
         dados.pop(entra["uid"], None)
     ya = {(f[0], f[1]) for f in con.execute("SELECT json_extract(datos,'$.trato'),json_extract(datos,'$.uid') FROM historial WHERE locke=? AND usuario=? AND tipo='aviso_clon'", (L, U))} if dados else ()
     return [dados[u] for u in {m["uid"] for m in mons} if u in dados and (dados[u]["trato"], u) not in ya]
+
+
+def _hasta(regalos, t):
+    """Los regalos tal como estaban en ese momento de la partida."""
+    return [dict(x, fin=x["fin"] if x["fin"] is not None and x["fin"] <= t else None) for x in regalos if x["tiempo"] <= t]
 
 
 def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
@@ -149,11 +154,13 @@ def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
             muere(s["mon"], lugar, s["rival"] or None)
         elif s["tipo"] == "atras":
             nota("aviso_atras", de=s["de"], a=s["a"])
-            regalos = [x for x in regalos if x[1] <= s["a"]]
+            regalos = _hasta(regalos, s["a"])
         elif s["tipo"] == "regalo":
-            if [s["objeto"], s["tiempo"]] not in regalos:
-                regalos.append([s["objeto"], s["tiempo"]])
+            if not any((x["objeto"], x["tiempo"]) == (s["objeto"], s["tiempo"]) for x in regalos):
+                regalos.append(dict(objeto=s["objeto"], tiempo=s["tiempo"], prestada=s["prestada"], fin=None))
                 nota("regalo", objeto=s["objeto"])
+        elif s["tipo"] == "gastada":
+            regalos = [dict(x, fin=s["tiempo"]) if x["prestada"] and x["fin"] is None and x["objeto"] == s["objeto"] else x for x in regalos]
         elif s["tipo"] == "medalla":
             medalla(s["medalla"], s["equipo"])
         elif s["tipo"] == "activo":
@@ -171,7 +178,7 @@ def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
                 muere(m, mapas[e["mapa"]], None)
             captura(m["uid"])
         con.execute("UPDATE jugadores SET entrenador=?,tiempo=?,estado=?,regalos=? WHERE locke=? AND usuario=?",
-                    (e["entrenador"], e["tiempo"], json.dumps(e, ensure_ascii=False), json.dumps([x for x in regalos if x[1] <= e["tiempo"]]), L, U))
+                    (e["entrenador"], e["tiempo"], json.dumps(e, ensure_ascii=False), json.dumps(_hasta(regalos, e["tiempo"])), L, U))
     for m in _clonados(con, L, U, (e["equipo"] if e else []) + [m for c in envio.get("cajas", ()) for m in c["mons"]]):
         nota("aviso_clon", uid=m["uid"], especie=m["especie"], mote=m["mote"], trato=m["trato"])
     if "cajas" in envio:
@@ -180,20 +187,19 @@ def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
     return nuevo
 
 
-def _por_dar(con, L, U):
-    """Objetos que la app tiene que ponerle en la mochila, si no los lleva ya. Si vuelve a un punto de antes de recibirlos, se le dan otra vez."""
+def _regalos(con, L, U):
+    """Qué tiene que ponerle la app en la mochila, y qué MT prestada enseña Destello ahora. Si vuelve a un punto de antes de recibirlos, se le dan otra vez."""
     j = con.execute("SELECT cajas,regalos FROM jugadores WHERE locke=? AND usuario=?", (L, U)).fetchone()
-    if not j["cajas"]:                        # aún no se sabe qué tiene en el PC
-        return []
-    dados, suyos = [x[0] for x in json.loads(j["regalos"] or "[]")], _suyos(con, L, U)
-    muertos = {f["uid"] for f in con.execute("SELECT uid FROM muertes WHERE locke=? AND usuario=? AND anulado=0", (L, U))}
-    con_destello = [m["uid"] in muertos for m in suyos if DESTELLO in m["movs"]]
-    r = []
-    if REPARTIR not in dados and not any(m["objeto"] == REPARTIR for m in suyos):
-        r.append(REPARTIR)
-    if all(con_destello) and dados.count(MT_DESTELLO) <= len(con_destello):      # la MT se gasta: otra más por cada uno que la sabía y ha muerto
-        r.append(MT_DESTELLO)
-    return r
+    dados, suyos, r = json.loads(j["regalos"] or "[]"), _suyos(con, L, U), []
+    if j["cajas"]:                            # si no, aún no se sabe qué tiene en el PC
+        muertos = {f["uid"] for f in con.execute("SELECT uid FROM muertes WHERE locke=? AND usuario=? AND anulado=0", (L, U))}
+        con_destello = [m["uid"] in muertos for m in suyos if DESTELLO in m["movs"]]
+        mts = sum(x["objeto"] != REPARTIR for x in dados)
+        if len(dados) == mts and not any(m["objeto"] == REPARTIR for m in suyos):
+            r.append("repartir")
+        if not mts or all(con_destello) and mts <= len(con_destello):       # la MT se gasta: otra más por cada uno que lo sabía y ha muerto
+            r.append("destello")
+    return dict(dar=r, prestada=next((x["objeto"] for x in dados if x["prestada"] and x["fin"] is None), None))
 
 
 def recordar(con, locke, usuario, envio, mapas, salvajes):
@@ -202,7 +208,7 @@ def recordar(con, locke, usuario, envio, mapas, salvajes):
     if not e:
         return {}
     lugar = mapas[e["mapa"]]
-    r = dict(lugar=lugar, dar=_por_dar(con, L, U))
+    r = dict(lugar=lugar, **_regalos(con, L, U))
     s = next((s for s in reversed(envio["sucesos"]) if s["tipo"] == "encuentro"), None)
     if s and e["en_combate"]:
         f = con.execute("SELECT uid,especie,lugar,repetido tenia FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND uid=? AND anulado=0 AND capturado=0",

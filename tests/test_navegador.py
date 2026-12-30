@@ -192,17 +192,26 @@ def test_vigilante():
 
 REGALA = """
 import assert from "node:assert/strict"; const r = await import(process.argv[1]);
-const ram = new Uint8Array(1 << 16), v = new DataView(ram.buffer), p = { b: { 3: 0x100, 5: 0x40 }, v, p: new Int32Array(ram.buffer) };
+const ram = new Uint8Array(1 << 16), v = new DataView(ram.buffer), p = { b: { 3: 0x100, 5: 0x40 }, v };
 const mira = (i, n) => Array.from({ length: n }, (_, k) => [v.getUint16(0x100 + 4 * (i + k), true), v.getUint16(0x102 + 4 * (i + k), true)]);
-assert(!r.devolverDestello(p)); p.mts = undefined;                                          // sin tabla no se toca nada
-const T = 0x2000; [15, 19, 57, 70, 250, 249, 127, 431].forEach((m, i) => v.setUint16(T + 184 + 2 * i, m, true)); v.setUint16(T + 138, 84, true); v.setUint16(T + 136, 7, true); v.setUint16(T + 140, 9, true);
-assert(r.devolverDestello(p)); assert.deepEqual([136, 138, 140].map(x => v.getUint16(T + x, true)), [7, 148, 9]);
 const pon = (i, id, n) => { v.setUint16(0x100 + 4 * i, id, true); v.setUint16(0x102 + 4 * i, n, true); };
-pon(0, 17, 3); pon(215, 330, 2); pon(216, 410, 1); pon(217, 420, 1);
-assert(!r.tiene(p, 216) && !r.tiene(p, 397) && !r.pesca(p)); assert(r.meter(p, 216) && r.meter(p, 397)); assert(r.tiene(p, 216) && r.tiene(p, 397));
-assert.deepEqual(mira(0, 3), [[17, 3], [216, 1], [0, 0]]); assert.deepEqual(mira(215, 5), [[330, 2], [397, 1], [410, 1], [420, 1], [0, 0]]);
+const MO = [15, 19, 57, 70, 250, 249, 127, 431], mts = Array.from({ length: 92 }, (_, i) => 200 + i), T = 0x2000, leo = () => mts.map((_, i) => v.getUint16(T + 2 * i, true));
+assert(!r.ajustar(p, mts, 417)); p.mts = undefined;                                          // sin tabla no se toca nada
+mts.forEach((m, i) => v.setUint16(T + 2 * i, m, true)); MO.forEach((m, i) => v.setUint16(T + 184 + 2 * i, m, true));
+assert(r.ajustar(p, mts, 417)); assert.deepEqual(leo(), mts.map((m, i) => i === 89 ? 148 : m));            // solo cambia la prestada
+r.ajustar(p, mts, null); assert.deepEqual(leo(), mts);                                       // y al gastarla vuelve a ser la de su ROM
+assert.deepEqual(r.elegir(p, mts, []), { objeto: 417, prestada: true }); assert.deepEqual(r.elegir(p, mts, [417]), { objeto: 414, prestada: true });
+assert.deepEqual(r.elegir(p, mts.map((m, i) => i === 63 ? 148 : m), []), { objeto: 391, prestada: false });  // su ROM ya tiene una
+pon(0, 17, 3); pon(215, 330, 2); pon(216, 418, 1); pon(217, 420, 1);
+assert(!r.cuantos(p, 216) && !r.cuantos(p, 417) && !r.pesca(p)); assert(r.meter(p, 216) && r.meter(p, 417)); assert.deepEqual([216, 417, 330].map(x => r.cuantos(p, x)), [1, 1, 2]);
+assert.deepEqual(mira(0, 3), [[17, 3], [216, 1], [0, 0]]); assert.deepEqual(mira(215, 5), [[330, 2], [417, 1], [418, 1], [420, 1], [0, 0]]);
+assert.deepEqual(r.elegir(p, mts, []), { objeto: 414, prestada: true });                      // si ya tiene la 90, otra
+assert(r.meter(p, 417)); assert.equal(r.cuantos(p, 417), 2);
 pon(165, 445, 1); assert(r.pesca(p)); for (let i = 0; i < 165; i++) pon(i, 20 + i, 1); assert(!r.meter(p, 216)); assert.deepEqual(mira(165, 1), [[445, 1]]);      // lleno: no pisa el bolsillo de al lado
 assert(r.anda([1, 5, 5], [1, 6, 5]) && !r.anda([1, 5, 5], [1, 5, 5]) && !r.anda([1, 5, 5], [2, 6, 5]) && !r.anda([1, 5, 5], [1, 9, 5]) && !r.anda(null, [1, 5, 5]));
+const rom = new Uint8Array(0x8000), w = new DataView(rom.buffer); w.setUint32(0x20, 0x4000, true); w.setUint32(0x28, 0x2000000, true); w.setUint32(0x2C, 0x1000, true);
+assert.equal(r.ensenan(rom), null); w.setUint32(0x4100, 0xDEC00621, true); assert.equal(r.ensenan(rom), null);
+mts.forEach((m, i) => w.setUint16(0x4200 + 2 * i, m, true)); MO.forEach((m, i) => w.setUint16(0x4200 + 184 + 2 * i, m, true)); assert.deepEqual(r.ensenan(rom), mts);
 console.log("true");
 """
 

@@ -5,7 +5,7 @@ import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
-import { anda, devolverDestello, meter, pesca, sitio, tiene } from "./regalos.js";
+import { ajustar, anda, cuantos, DESTELLO, elegir, ensenan, meter, pesca, REPARTIR, sitio } from "./regalos.js";
 import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
@@ -41,6 +41,7 @@ export class Juego {
     if (sav) M.HEAPU8.set(new Uint8Array(sav), s);
     if (M._arrancar(this.audio?.sampleRate || 48000)) throw Error("El emulador no ha podido abrir el juego.");
     this.curva = curvas(M.HEAPU8.subarray(p, p + ficha.tam));
+    this.mts = ensenan(M.HEAPU8.subarray(p, p + ficha.tam));
     await this.volverAlPunto();
     await this.envio.abrir();
     this.corte = new AbortController();
@@ -267,9 +268,12 @@ export class Juego {
   }
 
   /** Lo que contesta el servidor a cada envío: si falta el Pokémon de esta ruta, si el que ha salido es el que cuenta y qué objetos hay que dar. */
-  oye(r) {
+  oye(r, tarde) {
     const { estado } = this.envio;
-    this.dar = r.dar || [];
+    if (!tarde && r.dar) {
+      this.dar = r.dar;
+      if (r.prestada !== this.prestada) { this.prestada = r.prestada; this.tenia = 1; this.menos = 0; }
+    }
     if (r.lugar && r.lugar !== this.lugar) { this.lugar = r.lugar; this.recordado = false; }
     if (r.encuentro) {
       this.recordado = !r.encuentro.tenia;            // tras saltarse un repetido se recuerda que aún falta el de la ruta
@@ -284,14 +288,36 @@ export class Juego {
   /** Pone en la mochila lo que diga el servidor, solo mientras el jugador da un paso. */
   regalar(estado, sucesos) {
     if (!this.dar.length || estado.en_combate) { this.sitio = null; return; }
-    const antes = this.sitio;
-    this.sitio = sitio(this.partida);
+    const antes = this.sitio, p = this.partida;
+    this.sitio = sitio(p);
     if (!anda(antes, this.sitio)) return;
-    const puestos = this.dar.filter(x => !tiene(this.partida, x) && meter(this.partida, x));
+    const puestos = [];
+    for (const que of this.dar) {
+      const x = que === "repartir" ? { objeto: REPARTIR, prestada: false } : this.mts && elegir(p, this.mts, this.llevan(estado));
+      if (!x || (que === "repartir" && cuantos(p, REPARTIR)) || !meter(p, x.objeto)) continue;
+      if (x.prestada) { this.prestada = x.objeto; this.tenia = 1; ajustar(p, this.mts, x.objeto); }
+      puestos.push(x);
+    }
     this.dar = [];
     if (!puestos.length) return;
-    sucesos.push(...puestos.map(objeto => ({ tipo: "regalo", mapa: estado.mapa, objeto, tiempo: estado.tiempo })));
-    this.recuerda("regalo", { objetos: puestos });
+    sucesos.push(...puestos.map(x => ({ tipo: "regalo", mapa: estado.mapa, tiempo: estado.tiempo, ...x })));
+    this.recuerda("regalo", { objetos: puestos.map(x => x.objeto) });
+  }
+
+  llevan(estado) { return [...estado.equipo, ...(this.partida.cajas() || []).flatMap(c => c.mons)].map(m => m.objeto); }
+
+  /** La MT prestada enseña Destello hasta que se gasta. Entonces ese número vuelve al ataque de su ROM. */
+  prestar(estado, sucesos) {
+    if (!this.mts || this.prestada === undefined) return;         // hasta que el servidor no diga cuál es, no se toca
+    if (this.prestada) {
+      const n = cuantos(this.partida, this.prestada) + this.llevan(estado).filter(x => x === this.prestada).length;
+      if (n >= this.tenia) { this.tenia = n; this.menos = 0; }
+      else if (++this.menos > 60 || estado.equipo.some(m => m.movs.includes(DESTELLO))) {      // o ya lo sabe alguien, o faltan tres segundos: no es que la esté pasando al PC
+        sucesos.push({ tipo: "gastada", mapa: estado.mapa, objeto: this.prestada, tiempo: estado.tiempo });
+        this.prestada = null;
+      }
+    }
+    ajustar(this.partida, this.mts, this.prestada);
   }
 
   vigilar() {
@@ -305,9 +331,9 @@ export class Juego {
         this.sitio = null; this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
       }
       const [estado, sucesos] = this.vigilante.mirar();
-      devolverDestello(this.partida);
       if (!estado) return;
       this.tiempo = estado.tiempo;
+      this.prestar(estado, sucesos);
       this.regalar(estado, sucesos);
       let cajas = null;
       if (this.n - this.tCajas > 120) { cajas = this.partida.cajas(); this.tCajas = this.n; }
