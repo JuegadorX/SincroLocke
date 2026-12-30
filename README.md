@@ -28,11 +28,13 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 
 ### En el navegador (iPhone, Android u ordenador)
 
-1. Abre `/jugar/` en la web del grupo. En el iPhone, hazlo con Safari y pulsa **Compartir → Añadir a pantalla de inicio**; sin ese paso, iOS puede borrar la partida del móvil.
-2. Entra con tu cuenta y elige tu HeartGold original en `.nds`. El archivo no sale de tu dispositivo.
-3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando. En **Configurar botones** se cambian las teclas y los botones del mando, y en el móvil se colocan y agrandan los de la pantalla. El botón **×1** acelera el juego a ×2 y ×3, hasta donde llegue el dispositivo.
+1. En el ordenador, entra en la web del grupo, abre tu locke y pulsa **Jugar**. En el móvil, abre antes `/jugar/` e instálala: en el iPhone, hazlo con Safari y pulsa **Compartir → Añadir a pantalla de inicio**; sin ese paso, iOS puede borrar la partida del móvil.
+2. La primera vez, elige tu HeartGold original en `.nds`. El archivo no sale de tu dispositivo.
+3. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando. En **Controles y copias**, junto a **Jugar**, se cambian las teclas y los botones del mando, y desde el menú ☰ del juego se colocan y agrandan los de la pantalla del móvil. El botón **×1** acelera el juego a ×2 y ×3, hasta donde llegue el dispositivo.
 
-Con **Ver el locke y el chat**, en la lista de lockes o en el menú de pausa ☰, ves ahí mismo a los demás jugadores, las rutas, los niveles, las cajas, el historial y el chat.
+**Guardar y salir** te devuelve al locke. Si ya has entrado en la web, no hace falta escribir la contraseña otra vez en ese navegador, y al cerrar la sesión en un sitio se cierra en los dos.
+
+La página del locke es la misma en la web, en la app y en el menú de pausa ☰ (**Ver el locke y el chat**): jugadores, rutas, niveles, cementerio, cajas, historial y chat.
 
 ### Ver la pantalla de otro en directo
 

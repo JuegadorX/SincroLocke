@@ -4,101 +4,143 @@ import { cargarBotones, colocarBotones, panelBotones, resumenTeclado } from "./b
 import { Juego } from "./juego.js";
 import { pedir, Rechazado } from "./red.js";
 import { h, vistaLocke } from "/locke.js";
-import { botonVersion, novedades, version } from "/novedades.js";
+import { cabecera, volverALista } from "/marco.js";
+import { novedades, version } from "/novedades.js";
 
 const vista = document.querySelector("#vista"), SAV = 524288;
-let sesion = null, T = null, mirando = null;
+let sesion = null, T = null, mirando = null, partida = null, turno = 0;
 
-const mostrar = (...x) => { mirando?.cerrar(); mirando = null; document.body.classList.remove("jugando", "mirando", "entrada"); vista.replaceChildren(...x.flat().filter(Boolean)); scrollTo(0, 0); };
+const mostrar = (...x) => { mirando?.cerrar(); mirando = null; document.body.classList.remove("jugando", "entrada"); cabecera(h, sesion?.nombre, cerrarSesion); vista.replaceChildren(...x.flat().filter(Boolean)); scrollTo(0, 0); };
+const columna = (...x) => h("div.columna", {}, x);
 const instalada = () => navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const esIPhone = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const raton = () => matchMedia("(hover: hover) and (pointer: fine)").matches;
-const cabecera = (...x) => h("header", {}, h("span.marca", {}, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), sesion && botonVersion(h, () => mostrar(cabecera(), novedades(h, h("button", { onclick: pantallaLockes }, "Volver")))), h("span.hueco"), ...x);
+/** Quien viene de la web vuelve a la web, que enseña lo mismo y no se sale de su pestaña. */
+const deLaWeb = () => { try { return !instalada() && sessionStorage.getItem("web"); } catch { return null; } };
+const alLocke = id => deLaWeb() ? location.replace("/#locke=" + id) : location.reload();
 
 // --- instalar ---
 function pantallaInstalar() {
-  mostrar(cabecera(), h("section.panel", {}, h("h1", {}, "Ponla en tu pantalla de inicio"),
+  mostrar(columna(h("section.panel", {}, h("h1", {}, "Ponla en tu pantalla de inicio"),
     h("p", {}, "Así se abre a pantalla completa y el iPhone no te borra la partida."),
     h("ol.pasos", {}, h("li", {}, "Abre esta página en Safari."), h("li", {}, "Toca Compartir. En los iOS nuevos está dentro del botón ···"), h("li", {}, "Elige «Añadir a pantalla de inicio»."), h("li", {}, "Abre Sincrolocke desde su icono y entra con tu cuenta.")),
-    h("button.liso", { onclick: inicio }, "Seguir sin instalarla"), h("small", {}, "Si empiezas aquí y la instalas después, la partida no se pasa sola.")));
+    h("button.liso", { onclick: inicio }, "Seguir sin instalarla"), h("small", {}, "Si empiezas aquí y la instalas después, la partida no se pasa sola."))));
 }
 
 // --- entrar ---
 function pantallaEntrar(motivo) {
   const err = h("p.error", { role: "alert" }, motivo || ""), b = h("button.principal", { type: "submit" }, "Entrar");
   const campo = (texto, props) => h("label", {}, texto, h("input", { required: true, ...props }));
-  mostrar(h("div.lema", {}, h("img", { src: "/icono.svg", alt: "" }), h("b", {}, "Sincrolocke"), h("p", {}, "El locke con tus amigos, en tiempo real y sin trampas.")), h("form.panel", { onsubmit: async ev => {
+  mostrar(h("div.estrecho", {}, h("div.lema", {}, h("img", { src: "/icono.svg", alt: "" }), h("b", {}, "Sincrolocke"), h("p", {}, "El locke con tus amigos, en tiempo real y sin trampas.")), h("form.panel", { onsubmit: async ev => {
     ev.preventDefault(); err.textContent = ""; b.disabled = true;
     const f = new FormData(ev.target);
     try {
       const d = await pedir("/cliente/entrar", { datos: { usuario: f.get("usuario").trim(), clave: f.get("clave") } });
       sesion = { token: d.token, nombre: d.nombre };
       await poner("sesion", sesion);
-      return pantallaLockes();
+      return pintar();
     } catch (x) { err.textContent = x.message; }
     b.disabled = false;
   } }, h("h1", {}, "Entra con tu cuenta"), h("p.suave", {}, "La misma que usas en la web del grupo."),
     campo("Usuario", { name: "usuario", autocomplete: "username", autocapitalize: "none", spellcheck: false, maxLength: 20 }),
     campo("Contraseña", { type: "password", name: "clave", autocomplete: "current-password", maxLength: 200 }), err, b),
-    h("p.panel.otra", {}, "¿Aún no tienes cuenta?", h("a.boton.claro", { href: "/#invitacion" }, "Créala en la web")), version && h("small.pie", {}, `v${version}`));
+    h("p.panel.otra", {}, "¿Aún no tienes cuenta?", h("a.boton.claro", { href: "/#invitacion" }, "Créala en la web")), version && h("small.pie", {}, `v${version}`)));
   document.body.classList.add("entrada");
 }
 
+/** Con la sesión de la web basta: no hay que escribir la contraseña otra vez. */
+async function pase() {
+  try {
+    const r = await fetch("/api/cliente/pase", { method: "POST", headers: { "X-Sincrolocke": "1" } });
+    if (!r.ok) return false;
+    const d = await r.json(); sesion = { token: d.token, nombre: d.nombre }; await poner("sesion", sesion);
+    return true;
+  } catch { return false; }
+}
+async function cerrarSesion() {
+  await fetch("/api/salir", { method: "POST", headers: { "X-Sincrolocke": "1" } }).catch(() => {});       // y la de la web en este navegador
+  await borrar("sesion"); sesion = null; history.replaceState(null, "", "/jugar/"); pantallaEntrar();
+}
+
 // --- lockes ---
-async function pantallaLockes() {
-  mostrar(cabecera(), h("p.suave", {}, "Cargando…"));
+/** Qué se ve lo dice la dirección: #locke=1, #partida=1 (controles y copias), #jugar=1, #novedades o la lista. */
+async function pintar(primera) {
+  const mio = ++turno;
+  if (partida) { const j = partida; partida = null; await j.salir().catch(() => {}); return location.reload(); }       // ha pulsado Atrás jugando
+  if (!sesion) return pantallaEntrar();
+  if (location.hash === "#novedades") { mostrar(novedades(h, h("a.boton.claro", { href: "#" }, "Volver"))); return document.querySelector(".version")?.classList.remove("nueva"); }
+  const p = new URLSearchParams(location.hash.slice(1)), id = +(p.get("jugar") || p.get("partida") || p.get("locke"));
+  if (!vista.children.length) mostrar(h("p.suave", {}, "Cargando…"));
   let l, pub;
   try { [l, pub] = await Promise.all(["/lockes", "/publicos"].map(r => pedir(r, { token: sesion.token }))); }
   catch (e) {
-    if (e instanceof Rechazado && e.codigo === 401) { await borrar("sesion"); sesion = null; return pantallaEntrar("Tu sesión ha caducado o la has abierto en más de cinco dispositivos."); }
-    return mostrar(cabecera(), h("section.panel", {}, h("h1", {}, "No llego al servidor"), h("p", {}, e.message), h("button.principal", { onclick: pantallaLockes }, "Probar otra vez")));
+    if (mio !== turno) return;
+    if (e instanceof Rechazado && e.codigo === 401) { await borrar("sesion"); sesion = null; return await pase() ? pintar() : pantallaEntrar("Tu sesión ha caducado o la has abierto en más de cinco dispositivos."); }
+    return mostrar(columna(h("section.panel", {}, h("h1", {}, "No llego al servidor"), h("p", {}, e.message), h("button.principal", { onclick: () => pintar() }, "Probar otra vez"))));
   }
-  const tarjetas = await Promise.all(l.map(tarjeta));
-  mostrar(cabecera(h("span.suave", {}, sesion.nombre), h("button.liso", { onclick: async () => { await borrar("sesion"); sesion = null; pantallaEntrar(); } }, "Salir")),
-    h("h1", {}, "Tus lockes"),
-    tarjetas, pub.map(invitacion),
-    !tarjetas.length && !pub.length && h("section.panel", {}, h("p", {}, `Aún no estás en ningún locke. Dile al administrador que tu usuario es «${sesion.nombre}».`), h("button", { onclick: pantallaLockes }, "Volver a mirar")));
+  if (mio !== turno) return;
+  if (!id && primera && l.length === 1 && !pub.length) { history.replaceState(null, "", "#locke=" + l[0].id); return pantallaLocke(l[0]); }       // con uno solo, directo a él
+  if (!id) return pantallaLockes(l, pub);
+  const x = l.find(y => y.id === id);
+  if (!x) return mostrar(columna(h("section.panel", {}, h("p", {}, "No juegas en ese locke."), volverALista(h))));
+  if (p.has("partida")) return pantallaPartida(x);
+  if (p.has("jugar") && await lista(x)) { history.replaceState(null, "", "#locke=" + id); return jugar(x, claveDe(x)); }       // al recargar, al locke
+  if (p.has("jugar")) { history.replaceState(null, "", "#partida=" + id); return pantallaPartida(x); }
+  if (deLaWeb()) return location.replace("/#locke=" + id);
+  return pantallaLocke(x);
 }
+const claveDe = l => `${sesion.nombre}/${l.id}`, lista = async l => !!l.final_sha && (await leer("rom/" + claveDe(l)))?.sha === l.final_sha;
+
+const pantallaLockes = (l, pub) => mostrar(h("h1", {}, "Lockes"),
+  l.length > 0 && h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre), h("span", {}, x.jugadores === 1 ? "1 jugador" : `${x.jugadores} jugadores`))))),
+  pub.map(invitacion),
+  !l.length && !pub.length && h("section.panel", {}, h("p", {}, `Aún no estás en ningún locke. Dile al administrador que tu usuario es «${sesion.nombre}».`), h("button", { onclick: () => pintar() }, "Volver a mirar")));
+
+async function pantallaLocke(l) {
+  const mio = turno, ya = await lista(l);
+  try {
+    const v = await verLocke(l.id, { volver: () => volverALista(h), botones: () => [
+      h("button.principal.jugar", { onclick: () => ya ? jugar(l, claveDe(l)) : location.hash = "partida=" + l.id }, "▶\uFE0E Jugar"), h("a.boton.claro", { href: "#partida=" + l.id }, "Controles y copias")] },
+      n => poner("chat/" + claveDe(l), n).catch(() => {}));
+    if (mio !== turno) return v.cerrar();
+    mostrar(v.nodo); mirando = v;
+  } catch (e) { if (mio === turno) mostrar(columna(h("section.panel", {}, h("p.error", {}, e.message), h("button", { onclick: () => pintar() }, "Probar otra vez"), volverALista(h)))); }
+}
+/** Lo de cada uno para jugar: su ROM, los controles y las copias. */
+const pantallaPartida = async l => { const mio = turno, t = await tarjeta(l); if (mio === turno) mostrar(columna(h("a.volver", { href: deLaWeb() ? "/#locke=" + l.id : "#locke=" + l.id }, `← Volver a ${l.nombre}`), t)); };
 
 function invitacion(p) {
   const err = h("p.error", { role: "alert" }), b = h("button.principal", { disabled: p.plazas === 0, onclick: async () => {
     err.textContent = ""; b.disabled = true;
-    try { await pedir(`/lockes/${p.id}/unirse`, { token: sesion.token, datos: {} }); return pantallaLockes(); }
+    try { await pedir(`/lockes/${p.id}/unirse`, { token: sesion.token, datos: {} }); location.hash = "locke=" + p.id; }
     catch (e) { err.textContent = e.message; b.disabled = false; }
   } }, "Sí, entrar");
   return h("section.panel", {}, h("h2", {}, `¿Quieres entrar en ${p.nombre}?`), p.plazas === 0 && h("p.suave", {}, "No quedan plazas."), err, b);
 }
 
-/** Todo lo del locke: los demás jugadores, rutas, niveles, cajas, historial y chat. `volver` es el botón de salida. */
-async function verLocke(id, volver, alLeer) {
+/** Todo lo del locke: los demás jugadores, rutas, niveles, cajas, historial y chat. `props`: los botones y el enlace de salida. */
+async function verLocke(id, props, alLeer) {
   T ??= await (await fetch("/tablas.json")).json();
-  const v = vistaLocke({ id, T, alLeer, cada: 8000, cabeceras: () => ({ Authorization: "Bearer " + sesion.token }), botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
+  const v = vistaLocke({ id, T, alLeer, cada: 8000, cabeceras: () => ({ Authorization: "Bearer " + sesion.token }), ...props, api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
   try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
   return v;
 }
-const botonVer = (l, estado) => h("button", { onclick: async ev => {
-  const b = ev.target; b.disabled = true;
-  try { const v = await verLocke(l.id, () => h("button", { onclick: pantallaLockes }, "Volver"), n => poner(`chat/${sesion.nombre}/${l.id}`, n).catch(() => {})); mostrar(cabecera(h("span.suave", {}, sesion.nombre)), v.nodo); document.body.classList.add("mirando"); mirando = v; }
-  catch (e) { estado.textContent = e.message; b.disabled = false; }
-} }, "Ver el locke y el chat");
-
 async function tarjeta(l) {
   const clave = `${sesion.nombre}/${l.id}`, [ficha, sav] = await Promise.all(["rom/", "sav/"].map(k => leer(k + clave)));
   const estado = h("p.suave", { role: "status" }), titulo = h("h2", {}, l.nombre);
-  if (!l.final_sha) return h("section.panel.partida", {}, titulo, h("p.suave", {}, "Todavía no hay ROM para ti. Avisa al administrador."), botonVer(l, estado), estado);
+  if (!l.final_sha) return h("section.panel.partida", {}, titulo, h("p.suave", {}, "Todavía no hay ROM para ti. Avisa al administrador."), estado);
   const nueva = ficha && (l.antes || "").split(",").includes(ficha.sha);
   if (ficha?.sha !== l.final_sha) {
     const fichero = h("input", { type: "file", hidden: true, onchange: () => fichero.files[0] && preparar(l, clave, fichero.files[0], estado, boton) });
     const boton = h("button.principal", { onclick: () => fichero.click() }, "Elegir mi HeartGold");
-    return h("section.panel.partida", {}, titulo, nueva && h("p.nota", {}, "Hay una versión nueva de tu ROM. Elige otra vez tu HeartGold: tu partida sigue donde la dejaste."), h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, botonVer(l, estado), fichero, estado);
+    return h("section.panel.partida", {}, titulo, nueva && h("p.nota", {}, "Hay una versión nueva de tu ROM. Elige otra vez tu HeartGold: tu partida sigue donde la dejaste."), h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, h("small", {}, "¿Juegas con melonDS en Windows? Entonces no hace falta: ábrelo con el lanzador."), fichero, estado);
   }
   const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) }), previa = await leer("previa/" + clave);
   return h("section.panel.partida", {}, titulo,
     h("button.principal.grande", { onclick: () => jugar(l, clave) }, "Jugar"),
-    botonVer(l, estado),
     h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto. Los de tu locke pueden ver tu pantalla en directo mientras juegas."),
     raton() && h("p.suave", {}, "Teclado: ", resumenTeclado(), " La pantalla de abajo va con el ratón. También vale un mando."),
-    h("button", { onclick: () => mostrar(cabecera(), panelBotones(h, { cerrar: pantallaLockes })) }, "Configurar botones"),
+    h("button", { onclick: () => mostrar(columna(panelBotones(h, { cerrar: () => pintar() }))) }, "Configurar botones"),
     h("details", {}, h("summary", {}, "Copias de seguridad"),
       h("p.suave", {}, "No hacen falta para jugar: la partida se pasa sola de un dispositivo a otro. Si quieres traer una de fuera, es un archivo .sav. La del lanzador está en su carpeta: ", h("b", {}, `lockes\\${l.id}\\locke.sav`), "."),
       previa && h("button", { onclick: () => volverAPrevia(clave) }, `Volver a la partida anterior (${cuanto(previa)})`),
@@ -116,7 +158,7 @@ async function volverAPrevia(clave) {
   await (p.punto ? poner("punto/" + clave, p.punto) : borrar("punto/" + clave));
   await poner("previa/" + clave, { sav, punto, t: sync?.t, tiempo: sync?.tiempo });
   await poner("sync/" + clave, { base: 0, ...sync, sucio: true, elegida: true, t: Date.now(), tiempo: p.tiempo });
-  await pantallaLockes();
+  await pintar();
 }
 
 function preparar(l, clave, fichero, estado, boton) {
@@ -125,7 +167,7 @@ function preparar(l, clave, fichero, estado, boton) {
   const w = new Worker(new URL("./preparar.js", import.meta.url), { type: "module" });
   const fin = m => { w.terminate(); boton.disabled = false; estado.className = "error"; estado.textContent = m; };
   estado.className = "suave"; estado.textContent = "Comprobando tu HeartGold…";
-  w.onmessage = ({ data }) => { if (data.ok) { w.terminate(); pantallaLockes(); } else if (data.error) fin(data.error); else estado.textContent = data.texto; };
+  w.onmessage = ({ data }) => { if (data.ok) { w.terminate(); pintar(); } else if (data.error) fin(data.error); else estado.textContent = data.texto; };
   w.onerror = () => fin("No se ha podido preparar la ROM. Cierra otras apps y prueba otra vez.");
   w.postMessage({ fichero, clave, token: sesion.token, locke: { id: l.id, base_sha: l.base_sha, parche_sha: l.parche_sha, final_sha: l.final_sha, final_tam: l.final_tam } });
 }
@@ -149,7 +191,7 @@ async function recuperar(clave, fichero, habia, estado) {
     await poner("sav/" + clave, await fichero.slice(0, SAV).arrayBuffer());
     await borrar("punto/" + clave);
     await poner("sync/" + clave, { base: 0, ...await leer("sync/" + clave), sucio: true, elegida: true, t: Date.now(), tiempo: undefined });
-    await pantallaLockes();
+    await pintar();
   };
   if (!habia) return poner_();
   estado.className = ""; estado.replaceChildren("La partida que tienes ahora se perderá. ", h("button", { onclick: poner_ }, "Cambiarla por la copia"));
@@ -157,11 +199,12 @@ async function recuperar(clave, fichero, habia, estado) {
 
 // --- jugar ---
 function jugar(l, clave) {
+  mirando?.cerrar(); mirando = null;
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
   const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), globo = h("span.nuevos", { hidden: true }), aviso = h("p.burbuja", { role: "status", hidden: true });
-  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto, ojo, globo);
+  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", h("span.rotulo", {}, "Menú"), punto, ojo, globo);
   const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
-  const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido), tecla("R", "r"),
+  const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido, h("button.fin", { onclick: () => j.listo && dejar() }, "Guardar y salir")), tecla("R", "r"),
     h("div.cruceta", {}, ["arr", "izq", "der", "aba"].map(d => h("span." + d, { "data-dir": d }))),
     h("div.centro", {}, tecla("Select", "select"), tecla("Start", "start")),
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
@@ -171,12 +214,14 @@ function jugar(l, clave) {
   const alChat = n => { globo.hidden = !n; globo.textContent = `💬 ${n > 99 ? "99+" : n}`; botonChat.textContent = "Ver el locke y el chat" + (n ? ` (${n === 1 ? "1 mensaje nuevo" : `${n} mensajes nuevos`})` : ""); };
   const alMirar = l => { ojo.textContent = l.length ? `👁${l.length}` : ""; teVen.hidden = !l.length; teVen.textContent = `Te están viendo: ${l.join(", ")}`; };
   const avisa = (tipo, t) => {
-    if (tipo === "roto") return void capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Algo ha fallado"), h("p", {}, t), h("button.principal", { onclick: () => location.reload() }, "Volver"))), capa.hidden = false;
+    if (tipo === "roto") return void capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Algo ha fallado"), h("p", {}, t), h("button.principal", { onclick: volver }, "Volver"))), capa.hidden = false;
     punto.className = "punto " + tipo;
     if (tipo !== "bien" && t !== texto) { aviso.textContent = t; aviso.hidden = false; clearTimeout(reloj); reloj = setTimeout(() => aviso.hidden = true, 8000); }
     else if (tipo === "bien") aviso.hidden = true;
     texto = t;
   };
+  const volver = () => { partida = null; alLocke(l.id); };
+  const dejar = async () => { j.parar(); capa.replaceChildren(h("section.panel", {}, h("p", { role: "status" }, "Guardando y enviando…"))); capa.hidden = false; await j.salir(); volver(); };
   const pausa = titulo => {
     j.parar();
     const nota = h("p.suave", { role: "status" }, texto);
@@ -185,14 +230,14 @@ function jugar(l, clave) {
       botonChat,
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
-      h("button", { onclick: async ev => { ev.target.disabled = true; ev.target.textContent = "Guardando y enviando…"; await j.salir(); location.reload(); } }, "Salir"),
+      h("button", { onclick: dejar }, "Guardar y salir"),
       teVen, nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
     capa.hidden = false;
   };
   const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
     ev.target.disabled = true;
     try {
-      const v = await verLocke(l.id, () => h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego"), n => j.envio.lee(n));
+      const v = await verLocke(l.id, { botones: () => [h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego")] }, n => j.envio.lee(n));
       ev.target.disabled = false;
       capa.replaceChildren(h("div.mirador", {}, v.nodo)); capa.scrollTop = 0;
     } catch (e) { ev.target.disabled = false; capa.querySelector("[role=status]").textContent = e.message; }
@@ -201,7 +246,7 @@ function jugar(l, clave) {
     const vuelve = () => { j.mandos.configurar(); capa.hidden = false; pausa("Pausa"); };
     capa.replaceChildren(panelBotones(h, { cerrar: vuelve, colocar: getComputedStyle(zona.querySelector(".cruceta")).display !== "none" && (() => { capa.hidden = true; capa.parentNode.append(colocarBotones(h, zona, vuelve)); }) }));
   };
-  const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: () => location.reload() }, "Volver"))); capa.hidden = false; };
+  const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: volver }, "Volver"))); capa.hidden = false; };
   /** Lo único que no se puede resolver solo. Devuelve true si quiere seguir de todas formas. */
   const pregunta = ({ jugado, remoto, otro }) => new Promise(si => {
     const antes = capa.firstChild, elige = x => () => { capa.replaceChildren(antes); si(x); };
@@ -219,21 +264,24 @@ function jugar(l, clave) {
   j.mandos.configurar();                               // ahora que ya están en la página se pueden colocar
   const abrir = async () => {
     const e = capa.querySelector("p");
-    try { if (!await j.abrir(t => e.textContent = t)) return location.reload(); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
+    try { if (!await j.abrir(t => e.textContent = t)) return volver(); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
     catch (x) {
       console.error(x);
       if (x.message === "falta la ROM") await borrarRom(clave);
       avisa("roto", x.message === "falta la ROM" ? "El dispositivo ha borrado la ROM. Vuelve a elegir tu HeartGold: tu partida sigue guardada." : `No se ha podido abrir el juego: ${x.message}`);
     }
   };
+  partida = j;
   if (navigator.locks) navigator.locks.request("juego", { ifAvailable: true }, c => c ? abrir().then(() => new Promise(() => {})) : avisa("roto", "Ya estás jugando en otra pestaña. Ciérrala primero."));
   else abrir();
 }
 
 async function inicio() {
-  await cargarBotones();
-  try { sesion = await leer("sesion"); } catch (e) { return mostrar(cabecera(), h("section.panel", {}, h("p.error", {}, e.message))); }
-  sesion ? pantallaLockes() : pantallaEntrar();
+  try { await cargarBotones(); sesion = await leer("sesion"); } catch (e) { return mostrar(columna(h("section.panel", {}, h("p.error", {}, e.message)))); }
+  const web = deLaWeb();
+  if (!sesion || (web && web !== sesion.nombre)) { mostrar(h("p.suave", {}, "Cargando…")); await pase(); }
+  addEventListener("hashchange", () => pintar());
+  pintar(true);
 }
 // Safari hace zoom con dos dedos o dos toques: mientras se juega, no
 for (const t of ["touchstart", "touchmove", "gesturestart", "dblclick"])

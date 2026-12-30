@@ -558,6 +558,20 @@ def test_aclarar_un_aviso_antiguo(m):
     assert aclara(a).status_code == 409 and len(rutas(m)[1]) == 1
 
 
+def test_pase_de_la_web_a_la_app(m):
+    r = m.ana.post("/api/cliente/pase")
+    assert r.status_code == 200 and r.json()["nombre"] == "ana"
+    app = m.nuevo(); app.headers["Authorization"] = "Bearer " + r.json()["token"]
+    assert [x["id"] for x in app.get("/api/lockes").json()] == [m.id]
+    assert app.post(f"/api/lockes/{m.id}/miembros", json=dict(usuario=m.ana_id, dentro=False)).status_code == 401      # sigue sin valer para administrar
+    assert m.nuevo().post("/api/cliente/pase").status_code == 401 and app.post("/api/cliente/pase").status_code == 401      # hace falta la cookie
+    sin = m.nuevo(); sin.cookies = m.ana.cookies; del sin.headers["X-Sincrolocke"]
+    assert sin.post("/api/cliente/pase").status_code == 403
+    for _ in range(8):
+        m.ana.post("/api/cliente/pase")
+    assert m.db.uno("SELECT count(*) n FROM sesiones WHERE tipo='cliente' AND usuario=?", m.ana_id)["n"] == 5
+
+
 def test_novedades(m):
     x = m.nuevo().get("/novedades.json").json()
     numeros = [tuple(map(int, v["version"].split("."))) for v in x]

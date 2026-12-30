@@ -102,7 +102,7 @@ def crear_app(carpeta, hosts=()):
     db = Base(carpeta)
     oyentes = {}                                  # locke -> {cola: usuario}
     lim_ip, lim_usuario = Limite(15, 300), Limite(40, 3600)
-    lim_registro = Limite(10, 3600)
+    lim_registro, lim_pase = Limite(10, 3600), Limite(30, 3600)
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
     lim_partida = Limite(90, 600)
     lim_chat, lim_trato = Limite(20, 60), Limite(30, 60)
@@ -183,12 +183,21 @@ def crear_app(carpeta, hosts=()):
         u = await credenciales(req)
         return con_cookie(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])), abrir(u["id"], "web", 30))
 
-    async def entrar_cliente(req):
-        u = await credenciales(req)
+    def dispositivo(u):
         with db.tx() as c:                        # se quedan los últimos dispositivos
             c.execute("DELETE FROM sesiones WHERE usuario=? AND tipo='cliente' AND huella NOT IN "
                       "(SELECT huella FROM sesiones WHERE usuario=? AND tipo='cliente' ORDER BY caduca DESC, rowid DESC LIMIT ?)", (u["id"], u["id"], MAX_DISPOSITIVOS - 1))
         return JSONResponse(dict(token=abrir(u["id"], "cliente", 90), nombre=u["nombre"]))
+
+    async def entrar_cliente(req):
+        return dispositivo(await credenciales(req))
+
+    async def pase(req):
+        """Quien ya ha entrado en la web juega sin volver a escribir la contraseña."""
+        u = quien(req)
+        if not lim_pase.permite(u["id"]):
+            raise HTTPException(429, "Demasiados intentos. Espera unos minutos.")
+        return dispositivo(u)
 
     async def registro(req):
         """Abierto a cualquiera, pero una cuenta nueva solo ve los lockes públicos. En los demás la tiene que meter el administrador."""
@@ -733,7 +742,7 @@ def crear_app(carpeta, hosts=()):
         Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
-        Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
+        Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente/pase", pase, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),

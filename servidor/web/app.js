@@ -1,6 +1,8 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { h, vistaLocke } from "/locke.js";
-import { botonVersion, novedades, version } from "/novedades.js";
+import { cabecera, volverALista } from "/marco.js";
+import { novedades, version } from "/novedades.js";
+import { borrar } from "/jugar/almacen.js";
 
 const $ = s => document.querySelector(s);
 const vista = $("#vista");
@@ -71,10 +73,10 @@ const comoJugar = () => h("section.caja", {}, h("h2", {}, "Cómo jugar"), h("p.s
       h("div.fila.botones", {}, h("a.boton", { href: "/api/lanzador" }, "Descargar el lanzador"), h("a.boton.claro", { href: "https://melonds.kuribo64.net/downloads.php", rel: "noopener", target: "_blank" }, "Descargar melonDS"))),
     h("section.panel.camino", {}, h("h3", {}, "En el navegador"), h("p.suave", {}, "iPhone, Android u ordenador, sin instalar ningún emulador."),
       h("ol.pasos", {},
-        h("li", {}, "Pulsa el botón de abajo. En iPhone, ábrelo con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
-        h("li", {}, "Entra con esta misma cuenta."),
-        h("li", {}, "Elige tu HeartGold en español (.nds), que no sale de tu dispositivo, y pulsa «Jugar».")),
-      h("div.fila.botones", {}, h("a.boton", { href: "/jugar/" }, "Jugar en el navegador")))));
+        h("li", {}, "En el móvil, instala antes la app con el botón de abajo. En iPhone, ábrela con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
+        h("li", {}, "Entra en tu locke y pulsa «Jugar»."),
+        h("li", {}, "La primera vez, elige tu HeartGold en español (.nds). No sale de tu dispositivo.")),
+      h("div.fila.botones", {}, h("a.boton.claro", { href: "/jugar/" }, "Abrir la app del móvil")))));
 
 async function pantallaLockes(dentro) {
   const mio = turno, [l, pub] = await Promise.all([api("/lockes"), api("/publicos")]);
@@ -158,8 +160,11 @@ async function verMiembros() {
 
 // --- un locke ---
 async function pantallaLocke(id) {
-  const mio = turno, v = vistaLocke({ id, api, T, admin: !!yo.admin,
-    botones: () => [yo.admin && h("button.principal", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores"), h("a.boton.claro", { href: "#" }, "Todos los lockes")] });
+  // Al salir del juego se vuelve a esta misma página, y no a la de la app
+  const alJuego = () => { try { sessionStorage.setItem("web", yo.nombre); } catch { /* volverá a la app */ } };
+  const mio = turno, v = vistaLocke({ id, api, T, admin: !!yo.admin, volver: () => volverALista(h),
+    botones: d => [d.jugadores.some(j => j.id === yo.id && j.rom) && [h("a.boton.jugar", { href: "/jugar/#jugar=" + id, onclick: alJuego }, "▶\uFE0E Jugar"), h("a.boton.claro", { href: "/jugar/#partida=" + id, onclick: alJuego }, "Controles y copias")],
+      yo.admin && h("button", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores")] });
   try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
   if (mio !== turno) return v.cerrar();
   locke = v; mostrar(v.nodo);
@@ -168,15 +173,13 @@ async function pantallaLocke(id) {
 }
 
 // --- navegación ---
-function botonTema() {
-  const raiz = document.documentElement.classList, b = h("button.liso.tema", { onclick: () => { raiz.toggle("claro"); try { localStorage.setItem("tema", raiz.contains("claro") ? "claro" : "oscuro"); } catch { /* valdrá hasta recargar */ } pon(); } });
-  const pon = () => { const claro = raiz.contains("claro"); b.textContent = claro ? "☾\uFE0E" : "☀\uFE0E"; b.title = claro ? "Modo oscuro" : "Modo claro"; b.setAttribute("aria-label", b.title); };
-  pon(); return b;
+async function cerrarSesion() {
+  await api("/salir", {}); await borrar("sesion").catch(() => {});       // también la de la app en este navegador
+  yo = null; ahoraNo = false; pintar();
 }
 async function pintar() {
   turno++; directo?.close(); directo = null; locke?.cerrar(); locke = null;
-  $("#cabecera").replaceChildren(h("a.marca", { href: "#" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), ...[botonVersion(h, () => { location.hash = "novedades"; })].filter(Boolean), h("span.hueco", {}), botonTema(),
-    ...(yo ? [h("span.suave", {}, yo.nombre), h("button.liso", { onclick: async () => { await api("/salir", {}); yo = null; ahoraNo = false; pintar(); } }, "Salir")] : []));
+  cabecera(h, yo?.nombre, cerrarSesion);
   if (!yo) return pantallaEntrar();
   if (location.hash === "#novedades") { mostrar(novedades(h, h("a.boton.claro", { href: "#" }, "Volver"))); return $(".version").classList.remove("nueva"); }
   const id = Number(new URLSearchParams(location.hash.slice(1)).get("locke"));

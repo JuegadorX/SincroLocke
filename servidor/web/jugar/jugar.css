@@ -1,11 +1,16 @@
-/* Se suma a /estilo.css. La app va siempre en oscuro: la barra del iPhone queda encima. */
+/* Se suma a /estilo.css. El juego va siempre en oscuro. En el iPhone la hora va encima, en blanco: por eso la franja de arriba. */
 :root { --ar: env(safe-area-inset-top, 0px); --ab: env(safe-area-inset-bottom, 0px); --iz: env(safe-area-inset-left, 0px); --de: env(safe-area-inset-right, 0px); }
 html { -webkit-text-size-adjust: 100%; }
-main { max-width: 34rem; padding: calc(var(--ar) + 1rem) calc(var(--de) + 1rem) calc(var(--ab) + 2rem) calc(var(--iz) + 1rem); gap: 1.1rem; }
-header { padding: 0; border: 0; background: none; }
+main { padding: 1.4rem calc(var(--de) + clamp(1rem, 3vw, 2.5rem)) calc(var(--ab) + 4rem) calc(var(--iz) + clamp(1rem, 3vw, 2.5rem)); }
+.entrada main { padding-top: calc(var(--ar) + 1.4rem); }
+header { padding-top: calc(var(--ar) + .6rem); }
+body::before { content: ""; position: fixed; z-index: 5; inset: 0 0 auto; height: var(--ar); background: #17133f; pointer-events: none; }
+.jugando header, .jugando::before { display: none; }
+.consola, .capa { color: var(--tinta); }
 .partida { padding-top: 0; overflow: hidden; }
 .partida > h2 { margin: 0 -1.1rem .2rem; padding: 3.6rem 1.1rem .7rem; font-size: 1.7rem; color: #fff; text-shadow: 0 2px 0 rgb(10 11 30 / .6); background: linear-gradient(rgb(150 40 110 / .15) 20%, rgb(38 18 92 / .88)), #14162a url(/fondo.png) center 62% / cover; image-rendering: pixelated; }
-button { min-height: 44px; touch-action: manipulation; }
+button { touch-action: manipulation; }
+@media (pointer: coarse) { button { min-height: 40px; } }
 button.grande { min-height: 56px; font-size: 1.15rem; }
 input:not([type=checkbox]) { min-height: 44px; }
 .nota { background: var(--oro-fondo); border-radius: 8px; padding: .6rem .8rem; }
@@ -23,9 +28,10 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .tecla.pulsado, .cruceta .pulsado { background: var(--oro); color: #23263a; }
 .l { grid-area: l; width: 104px; } .r { grid-area: r; width: 104px; justify-self: end; }
 .medio { grid-area: menu; display: flex; gap: 4px; position: relative; z-index: 1; }     /* encima aunque el jugador coloque otro botón ahí */
+.rotulo, .fin { display: none; }
 .medio .rapido { width: 48px; padding: 0; background: none; border-color: transparent; font-weight: 700; color: var(--suave); }
 .medio .rapido.activo { background: var(--oro); color: #23263a; }
-.menu { position: relative; width: 48px; padding: 0; background: none; border-color: transparent; font-size: 1.3rem; color: var(--suave); }
+.menu { position: relative; width: 48px; padding: 0; background: none; border-color: transparent; font-size: 21px; color: var(--suave); }
 .menu .punto { position: absolute; top: 8px; right: 4px; margin: 0; width: 9px; height: 9px; }
 .menu .ojo { position: absolute; bottom: 1px; left: 0; right: 0; font-size: .65rem; color: var(--oro); }
 .menu .nuevos { position: absolute; top: -9px; right: 60%; padding: 1px 7px; border-radius: 99px; background: var(--oro); color: #23263a; font-size: .8rem; font-weight: 700; line-height: 1.5; white-space: nowrap; pointer-events: none; }
@@ -36,17 +42,15 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .cruceta span { background: #2b2f4a; border: 1px solid #454a6d; }
 .arr { grid-area: arr; border-radius: 10px 10px 0 0; } .aba { grid-area: aba; border-radius: 0 0 10px 10px; } .izq { grid-area: izq; border-radius: 10px 0 0 10px; } .der { grid-area: der; border-radius: 0 10px 10px 0; }
 .centro { grid-area: centro; align-self: end; display: grid; gap: 8px; }
-.centro .tecla { width: 68px; height: 32px; font-size: .75rem; font-weight: 600; }
+.centro .tecla { width: 68px; height: 32px; font-size: 12px; font-weight: 600; }
 .rombo { grid-area: rombo; justify-self: end; align-self: center; width: 156px; height: 156px; display: grid; grid-template: ". x ." minmax(0, 1fr) "y . a" minmax(0, 1fr) ". b ." minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
-.rombo .tecla { width: 58px; height: 58px; font-size: 1.15rem; place-self: center; }
+.rombo .tecla { width: 58px; height: 58px; font-size: 18px; place-self: center; }
 .x { grid-area: x; } .y { grid-area: y; } .a { grid-area: a; } .b { grid-area: b; }
 .burbuja { position: absolute; top: calc(var(--ar) + 8px); left: 12px; right: 12px; margin: auto; max-width: 30rem; background: var(--mal-fondo); color: var(--tinta); border-radius: 10px; padding: .6rem .8rem; font-size: .9rem; pointer-events: none; }
 .capa { position: absolute; inset: 0; z-index: 3; background: #0d0e16d9; display: grid; place-items: center; padding: calc(var(--ar) + 12px) 16px calc(var(--ab) + 12px); overflow-y: auto; touch-action: auto; }
-.capa .panel { width: min(24rem, 100%); }
-.capa:has(.mirador) { background: var(--papel); }
-.mirador { width: min(70rem, 100%); align-self: start; -webkit-user-select: text; user-select: text; }
-.mirando main { max-width: 70rem; }
-.mirando .mon, .mirador .mon { min-height: 0; }
+.capa > .panel { width: min(24rem, 100%); }
+.capa:has(.mirador) { background: var(--papel) linear-gradient(var(--cielo)); }
+.mirador { width: min(1480px, 100%); align-self: start; -webkit-user-select: text; user-select: text; }
 .asignar { display: grid; grid-template-columns: 1fr 1.3fr 1.3fr; gap: 6px 8px; align-items: center; }
 .asignar button { padding: .3rem .5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .asignar .esperando { border-color: var(--oro); color: var(--oro); }
@@ -59,6 +63,7 @@ details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; 
 @media (hover: hover) and (pointer: fine) {           /* con ratón y teclado sobran los botones */
   .consola { --mandos: 56px; }
   .mandos > :not(.medio) { display: none; }
+  .medio { gap: .6rem; } .menu { width: auto; padding: 0 1rem; font-size: 1rem; color: #f0ead9; border-color: #454a6d; } .rotulo { display: inline; margin-left: .5rem; } .menu .ojo { left: auto; right: 6px; } .fin { display: block; background: none; border-color: #454a6d; color: #f0ead9; }
   .mandos { flex: none; margin: 0 auto; }
 }
 @media (orientation: landscape) and (hover: hover) and (pointer: fine) {

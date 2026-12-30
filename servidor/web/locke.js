@@ -12,8 +12,8 @@ export function h(tipo, props, ...hijos) {
   return e;
 }
 
-/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones()`: lo que va junto al título. `cada`: ms entre repasos. `cabeceras()`: las de la sesión, si no va por cookie. `alLeer(id)`: hasta qué mensaje del chat se ha visto. */
-export function vistaLocke({ id, api, T, admin = false, botones, cada = 30000, cabeceras = () => ({}), alLeer = () => {} }) {
+/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones(datos)`: lo que va junto al título. `volver()`: el enlace de salida, encima. `cada`: ms entre repasos. `cabeceras()`: las de la sesión, si no va por cookie. `alLeer(id)`: hasta qué mensaje del chat se ha visto. */
+export function vistaLocke({ id, api, T, admin = false, botones, volver, cada = 30000, cabeceras = () => ({}), alLeer = () => {} }) {
 let pestana = "rutas", cajasDe = null, datos = null;
 const ficha = h("dialog", { onclick: e => { if (e.target === ficha) ficha.close(); } });
 const especie = n => T.especies[n] || "¿?";
@@ -96,20 +96,20 @@ function medallas(e) {
 }
 
 function tarjetaJugador(j) {
-  const e = j.estado, avisos = datos.historial.filter(x => x.usuario === j.id && esAviso(x)).length;
+  // Siempre las mismas seis filas, también para quien no ha empezado: así quedan todas a la misma altura
+  const e = j.estado || { medallas: 0, tiempo: 0, equipo: [] }, avisos = datos.historial.filter(x => x.usuario === j.id && esAviso(x)).length;
   const n = datos.muertes.filter(x => x.usuario === j.id).length;
-  const equipo = e?.equipo || [], cifra = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
+  const equipo = e.equipo, cifra = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
   return h("section.panel.jugador" + color(j.id) + (j.conectado ? ".jugando-ya" : ""), {},
     h("div.fila.entre", {}, h("h2", {}, h("span.punto" + (j.conectado ? ".si" : ""), { title: j.conectado ? "Jugando ahora" : "Desconectado" }), j.nombre),
       avisos > 0 && h("button.avisos", { onclick: () => { pestana = "historial"; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, avisos === 1 ? "1 aviso" : `${avisos} avisos`)),
-    e ? h("p.suave", {}, j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto)) : h("p.suave", {}, "Aún no ha empezado"),
-    e && h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"))),
-    e && topeDe(e),
-    e && h("div.equipo", {}, [...Array(equipo.length > 3 ? 6 : 3)].map((_, i) => equipo[i] ? tarjetaMon(j.id, equipo[i]) : h("div.mon.vacio", {}))),
-    !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada"),
-    e && h("div.fila.botones", {}, h("button.directo-ya" + (j.en_directo ? ".principal" : ""), { disabled: !j.en_directo, onclick: () => directo.abrir(j) }, "Ver en directo"),
-      h("button", { onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, "Cajas"),
-      equipo.length > 0 && h("button", { title: "Exportar a Showdown", onclick: () => verShowdown(j).catch(x => alert(x.message)) }, "Showdown")));
+    j.estado ? h("p.suave", {}, j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto)) : h("p.suave", {}, "Aún no ha empezado"),
+    h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"))),
+    h("div", {}, topeDe(e), !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada")),
+    h("div.equipo", {}, [...Array(6)].map((_, i) => equipo[i] ? tarjetaMon(j.id, equipo[i]) : h("div.mon.vacio", {}))),
+    h("div.fila.botones", {}, h("button.directo-ya" + (j.en_directo ? ".principal" : ""), { disabled: !j.en_directo, onclick: () => directo.abrir(j) }, "Ver en directo"),
+      h("button", { disabled: !j.estado, onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, "Cajas"),
+      h("button", { title: "Exportar a Showdown", disabled: !equipo.length, onclick: () => verShowdown(j).catch(x => alert(x.message)) }, "Showdown")));
 }
 
 // --- niveles máximos ---
@@ -192,10 +192,16 @@ function rutas() {
 }
 
 const cajasVistas = new Map();
-const cementerio = () => datos.muertes.length ? h("div.tumbas", {}, [...datos.muertes].reverse().map(m => h("div.tumba", {}, sprite(m.especie, true),
-  h("b", {}, m.mote || especie(m.especie)), h("span", {}, `${especie(m.especie)}, nivel ${m.nivel}`), h("span.suave", {}, `De ${datos.jugadores.find(j => j.id === m.usuario)?.nombre}`),
-  h("span.suave", {}, lugar(m.lugar)), m.rival && h("span.suave", {}, `Contra ${especie(m.rival)}`), h("span.suave", {}, cuando(m.momento)), anular("muerte", m.id))))
-  : h("p.panel.vacia", {}, "Nadie ha perdido un Pokémon todavía.");
+const tumba = m => h("div.tumba", {}, sprite(m.especie, true),
+  h("b", {}, m.mote || especie(m.especie)), h("span", {}, `${especie(m.especie)}, nivel ${m.nivel}`),
+  h("span.suave", {}, lugar(m.lugar)), m.rival && h("span.suave", {}, `Contra ${especie(m.rival)}`), h("span.suave", {}, cuando(m.momento)), anular("muerte", m.id));
+/** Una parcela por jugador, primero quien más ha perdido. */
+function cementerio() {
+  const l = datos.jugadores.map(j => ({ j, suyas: datos.muertes.filter(m => m.usuario === j.id).reverse() })).sort((a, b) => b.suyas.length - a.suyas.length), vivos = l.filter(x => !x.suyas.length && x.j.estado);
+  if (!datos.muertes.length) return h("p.panel.vacia", {}, "Nadie ha perdido un Pokémon todavía.");
+  return h("div.caja", {}, l.filter(x => x.suyas.length).map(({ j, suyas }) => h("section.panel.parcela" + color(j.id), {}, h("h2", {}, j.nombre, h("small", {}, suyas.length === 1 ? "1 muerto" : `${suyas.length} muertos`)), h("div.tumbas", {}, suyas.map(tumba)))),
+    vivos.length > 0 && h("p.panel.fila", {}, "Sin bajas por ahora: ", vivos.map(x => chapa(x.j))));
+}
 
 function cajas() {
   if (!datos.jugadores.length) return h("p.panel.vacia", {}, "Todavía no hay jugadores.");
@@ -278,8 +284,8 @@ function pintarChat() {
 const porContestar = () => datos.intercambios.filter(x => x.a === datos.yo && x.estado === "propuesto").length;
 function pintarLocke() {
   const ya = datos.jugadores.filter(j => j.conectado).length, dato = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
-  portada.replaceChildren(h("div", {}, h("h1", {}, datos.locke.nombre), h("p.cifras", {}, dato(datos.jugadores.length, datos.jugadores.length === 1 ? "jugador" : "jugadores"), dato(ya, "jugando ahora"),
-    dato(datos.encuentros.filter(e => e.capturado).length, "capturados"), dato(datos.muertes.length, datos.muertes.length === 1 ? "muerto" : "muertos"))), botones && h("div.fila", {}, botones()));
+  portada.replaceChildren(h("div", {}, volver?.(), h("h1", {}, datos.locke.nombre), h("p.cifras", {}, dato(datos.jugadores.length, datos.jugadores.length === 1 ? "jugador" : "jugadores"), dato(ya, "jugando ahora"),
+    dato(datos.encuentros.filter(e => e.capturado).length, "capturados"), dato(datos.muertes.length, datos.muertes.length === 1 ? "muerto" : "muertos"))), botones && h("div.fila", {}, botones(datos)));
   const lado = zona.querySelector(".jugadores")?.scrollLeft || 0;       // en el móvil se pasan de lado a lado: que no salte al actualizarse
   zona.replaceChildren(
     ...[!datos.locke.comun && !datos.locke.roms && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),

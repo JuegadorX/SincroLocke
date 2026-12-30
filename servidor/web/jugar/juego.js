@@ -45,6 +45,8 @@ export class Juego {
     const o = { signal: this.corte.signal };
     document.addEventListener("visibilitychange", () => { if (document.hidden) this.apartar(); }, o);
     addEventListener("pagehide", () => this.apartar(), o);
+    // Si no se ha entrado con una pulsación (se viene de la web), el sonido arranca con la primera tecla o toque
+    for (const t of ["pointerup", "touchend", "keydown"]) addEventListener(t, () => { if (this.marcha && this.audio && this.audio.state !== "running") this.audio.resume().catch(() => {}); }, { ...o, capture: true, passive: true });
     this.listo = true; this.tPunto = this.tSubida = performance.now();
     if (this.nube.local.sucio) this.subirTodo();
     this.seguir();
