@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS intercambios(      -- `de` ofrece `doy` y quiere `pid
 CREATE INDEX IF NOT EXISTS intercambios_locke ON intercambios(locke, id);
 CREATE TABLE IF NOT EXISTS copias(            -- partidas de justo antes de cada intercambio, por si hubiera que volver
   intercambio INTEGER NOT NULL REFERENCES intercambios(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), fichero TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS torneos(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL REFERENCES lockes(id), por INTEGER NOT NULL REFERENCES usuarios(id), creado INTEGER NOT NULL,
+  momento INTEGER NOT NULL, estado TEXT NOT NULL CHECK(estado IN('abierto','acabado','cancelado')), ganador INTEGER REFERENCES usuarios(id));
+CREATE UNIQUE INDEX IF NOT EXISTS un_torneo_abierto ON torneos(locke) WHERE estado='abierto';
+CREATE TABLE IF NOT EXISTS inscritos(         -- con el equipo y la fuerza que tenía cada uno al empezar el torneo
+  torneo INTEGER NOT NULL REFERENCES torneos(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), puesto INTEGER NOT NULL, sot INTEGER NOT NULL,
+  equipo TEXT NOT NULL, PRIMARY KEY(torneo, usuario));
+CREATE TABLE IF NOT EXISTS combates(          -- `dice_a` y `dice_b`: quién ganó según cada uno; `decidido`: lo zanjó el administrador
+  torneo INTEGER NOT NULL REFERENCES torneos(id), ronda INTEGER NOT NULL, hueco INTEGER NOT NULL, a INTEGER, b INTEGER,
+  dice_a INTEGER, dice_b INTEGER, ganador INTEGER, decidido INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(torneo, ronda, hueco));
 CREATE TABLE IF NOT EXISTS partidas(          -- copia de cada partida, para seguirla en otro dispositivo; `version` crece con cada subida
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK(tipo IN('sav','web','melonds')),
   fichero TEXT NOT NULL, tam INTEGER NOT NULL, version INTEGER NOT NULL, tiempo INTEGER, momento INTEGER NOT NULL,
@@ -124,7 +134,9 @@ class Base:
             guardas = c.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE '%no_borra'").fetchall()
             for g in guardas:
                 c.execute(f"DROP TRIGGER {g['name']}")
-            for t in ("intercambios", "roms_antes", "mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
+            for t in ("combates", "inscritos"):
+                c.execute(f"DELETE FROM {t} WHERE torneo IN (SELECT id FROM torneos WHERE locke {en})", ids)
+            for t in ("torneos", "intercambios", "roms_antes", "mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
                 c.execute(f"DELETE FROM {t} WHERE locke {en}", ids)
             c.execute(f"INSERT INTO borrados SELECT id FROM lockes WHERE id {en}", ids)
             c.execute(f"DELETE FROM lockes WHERE id {en}", ids)

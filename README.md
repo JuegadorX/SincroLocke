@@ -98,7 +98,16 @@ sudo sincrolocke-gestion cambiar-roms NÚMERO_DEL_LOCKE < cambio.roms
 
 En el navegador, cada jugador tendrá que elegir otra vez su HeartGold original. El lanzador lo hace solo.
 
-### Torneos en Showdown
+### SOT y torneos en Showdown
+
+Cada tarjeta lleva el **SOT** del equipo (*strength of team*), un número al estilo ELO: `800 · log10(suma) − 500`, donde la suma son las seis estadísticas de cada Pokémon vivo del equipo, con su nivel, IV, EV y naturaleza y las estadísticas base de la generación de la ROM. Un equipo recién empezado ronda los 1000 puntos, y tener el doble de estadísticas que otro son unos 240 más. No cuenta tipos, movimientos ni habilidades. Las tarjetas y las columnas van de más a menos SOT. El cálculo está en `servidor/fuerza.py`.
+
+En la pestaña **Torneos**, el administrador pulsa **Organizar torneo Showdown** y elige quién juega:
+
+1. El cuadro se hace por SOT (1 contra 4 y 2 contra 3; 1 contra 8, 4 contra 5…). Si no salen las cuentas, los primeros pasan directos a la segunda ronda.
+2. Cada uno juega con el equipo que tenía al hacer el cuadro, aunque luego siga jugando. Ahí mismo se copia para Showdown, y también se ve el del rival.
+3. Al acabar, los dos dicen quién ha ganado. Si coinciden, el cuadro avanza. Si no, pueden corregirlo, o decide el administrador, y queda a la vista que lo decidió él.
+4. Quien gana lleva un trofeo en su tarjeta.
 
 **Exportar a Showdown** copia especie, mote, nivel, habilidad, objeto, naturaleza, IV, EV, felicidad y movimientos. Los muertos y los huevos no van. La web compara la ROM con cada generación y dice en qué formato *Custom Game* jugar para que coincidan las estadísticas y los movimientos. Ese formato solo aparece en Showdown al retar a alguien (**Find a user** → **Challenge**), no en la portada. Si el randomizador ha puesto estadísticas base aleatorias, avisa: Showdown no puede copiarlas.
 
