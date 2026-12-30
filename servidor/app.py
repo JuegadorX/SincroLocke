@@ -12,6 +12,7 @@ from starlette.staticfiles import StaticFiles
 
 from . import validar as v
 from .db import Base
+from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
 from .reglas import anotar, aplicar, era_repetido
 from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
 
@@ -105,6 +106,8 @@ def crear_app(carpeta, hosts=()):
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
     lim_partida = Limite(90, 600)
     lim_chat = Limite(20, 60)
+    lim_pantalla, lim_mirar, lim_espera = Limite(900, 60), Limite(1500, 60), Limite(60, 60)
+    pantallas = Pantallas()
 
     def ip(req):
         # uvicorn solo escucha en 127.0.0.1, así que X-Forwarded-For lo ha escrito el propio Tailscale
@@ -357,6 +360,7 @@ def crear_app(carpeta, hosts=()):
             j["estado"] = json.loads(j["estado"]) if j["estado"] else None
             j["rom"], j["gen"] = bool(l["parche"] or j["rom"]), l["gen"] if l["parche"] else j["gen"]
             j["conectado"] = bool(j["visto"] and ahora - j["visto"] < 45)
+            j["en_directo"] = bool(pantallas.viva(l["id"], j["id"]))
         his = db.todo("SELECT id,usuario,momento,tipo,datos FROM historial WHERE locke=? ORDER BY id DESC LIMIT 150", l["id"])
         for x in his:
             x["datos"] = json.loads(x["datos"])
@@ -567,6 +571,52 @@ def crear_app(carpeta, hosts=()):
             return n
         return JSONResponse(dict(version=await run_in_threadpool(guardar)))
 
+    async def pantalla(req):
+        """El jugador: POST para esperar a que alguien mire, y PUT con cada imagen mientras le miran. No se guarda ninguna."""
+        u, n = jugador(req)
+        poner = req.method == "PUT"
+        if not (lim_pantalla if poner else lim_espera).permite(u):
+            raise HTTPException(429, "Demasiadas imágenes seguidas")
+        d = bytearray()
+        async for t in req.stream():
+            d += t
+            if len(d) > MAX_IMAGEN:
+                raise HTTPException(413, "Imagen demasiado grande")
+        if poner and not (req.headers.get("content-type") == "image/jpeg" and d[:3] == b"\xff\xd8\xff" and d[-2:] == b"\xff\xd9"):
+            raise HTTPException(400, "Eso no es una imagen")
+        p, nueva = pantallas.juega(n, u)
+        if nueva:
+            avisar(n, [])
+        if poner and p.miran():
+            p.imagen, p.pausa, p.n = bytes(d), req.query_params.get("pausa") == "1", p.n + 1
+            p.avisa()
+        elif not p.miran():
+            p.imagen = None
+            if not poner:
+                await p.hasta(p.miran, ESPERA_JUGADOR)
+        p.visto = time.monotonic()
+        return JSONResponse(dict(mirando=p.miran()))
+
+    async def mirar(req):
+        """Los del locke: la siguiente imagen después de la número `tras`. Delante van su número (4 bytes) y si está en pausa (1)."""
+        u = mira(req)
+        l = el_locke(req, u)
+        if not lim_mirar.permite(u["id"]):
+            raise HTTPException(429, "Demasiadas peticiones seguidas")
+        try:
+            tras = int(req.query_params.get("tras", "0")[:12])
+        except ValueError:
+            raise HTTPException(400, "Datos no válidos")
+        p = pantallas.viva(l["id"], req.path_params["usuario"])
+        if not p:
+            raise HTTPException(404, "Ahora no está jugando desde el navegador")
+        if not pantallas.mira(p, u):
+            raise HTTPException(429, "Ya hay demasiada gente mirando. Prueba dentro de un rato.")
+        await p.hasta(lambda: p.imagen and p.n != tras, ESPERA_MIRON)
+        if not p.imagen or p.n == tras:
+            return Response(status_code=204)
+        return Response(p.n.to_bytes(4, "big") + bytes([p.pausa]) + p.imagen, media_type="application/octet-stream")
+
     async def lanzador(req):
         """El exe de este servidor, que ya lleva su dirección dentro. Si no se ha instalado, el genérico de GitHub."""
         u = quien(req)
@@ -606,8 +656,9 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lanzador", lanzador),
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
+        Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
         Mount("/", StaticFiles(directory=WEB)),
     ], exception_handlers={HTTPException: error_http, v.Invalido: error_datos, ClientDisconnect: cortado, Exception: error_interno})

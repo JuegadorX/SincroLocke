@@ -1,5 +1,7 @@
 // La vista de un locke: jugadores, rutas, niveles, cementerio, cajas, historial y chat. La usan la web (app.js) y la app para jugar (jugar/app.js).
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
+import { visor } from "./directo.js";
+
 export function h(tipo, props, ...hijos) {
   const [t, ...cl] = tipo.split("."), e = document.createElement(t);
   if (cl.length) e.className = cl.join(" ");
@@ -10,8 +12,8 @@ export function h(tipo, props, ...hijos) {
   return e;
 }
 
-/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones()`: lo que va junto al título. `cada`: ms entre repasos. */
-export function vistaLocke({ id, api, T, admin = false, botones, cada = 30000 }) {
+/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones()`: lo que va junto al título. `cada`: ms entre repasos. `cabeceras()`: las de la sesión, si no va por cookie. */
+export function vistaLocke({ id, api, T, admin = false, botones, cada = 30000, cabeceras = () => ({}) }) {
 let pestana = "rutas", cajasDe = null, datos = null;
 const ficha = h("dialog", { onclick: e => { if (e.target === ficha) ficha.close(); } });
 const especie = n => T.especies[n] || "¿?";
@@ -94,6 +96,8 @@ function tarjetaJugador(j) {
       reloj(e.tiempo), bits(e.medallas) === 1 ? "1 medalla" : `${bits(e.medallas)} medallas`, n === 1 ? "1 muerte" : `${n} muertes`].join(" · ")) : h("p.suave", {}, "Aún no ha empezado"),
     e && topeDe(e),
     h("div.equipo", {}, [...Array(6)].map((_, i) => e?.equipo[i] ? tarjetaMon(j.id, e.equipo[i]) : h("div.mon.vacio", {}))),
+    h("button" + (j.en_directo ? ".principal" : ""), { disabled: !j.en_directo, onclick: () => directo.abrir(j) }, "Ver en directo"),
+    j.conectado && !j.en_directo && h("small", {}, "Solo se puede ver a quien juega desde el navegador o el móvil."),
     !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada"),
     h("div.fila.botones", {}, h("button", { onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); } }, "Ver cajas"),
       e?.equipo.length > 0 && h("button", { onclick: () => verShowdown(j).catch(x => alert(x.message)) }, "Exportar a Showdown")));
@@ -214,7 +218,7 @@ function pintarLocke() {
   pintarChat();
 }
 
-const zona = h("div.locke"), nodo = h("div.locke", {}, zona, chat, ficha);
+const zona = h("div.locke"), directo = visor(h, { id, cabeceras }), nodo = h("div.locke", {}, zona, directo.nodo, chat, ficha);
 chat.hidden = true;
 let espera = null, pedido = false, cerrada = false;
 async function cargar() { const d = await api("/lockes/" + id); if (!cerrada) { datos = d; pintarLocke(); } }
@@ -225,5 +229,5 @@ async function refrescar() {
   try { await cargar(); } catch { /* ya se volverá a pedir */ }
 }
 const reloj_ = setInterval(() => datos && !document.hidden && refrescar(), cada);
-return { nodo, ficha, cargar, refrescar, datos: () => datos, cerrar() { cerrada = true; clearInterval(reloj_); ficha.close(); } };
+return { nodo, ficha, cargar, refrescar, datos: () => datos, cerrar() { cerrada = true; directo.cerrar(); clearInterval(reloj_); ficha.close(); } };
 }

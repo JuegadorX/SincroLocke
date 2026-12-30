@@ -13,6 +13,7 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 - Hay límite de intentos por dirección y por cuenta, y límites de tamaño y frecuencia en los envíos.
 - Todo lo recibido se valida campo a campo. La web nunca interpreta como HTML lo que escriben los jugadores, y una CSP estricta bloquea cualquier script ajeno. Solo `/jugar/` permite además WebAssembly, que es lo que necesita el emulador.
 - El chat de un locke solo lo ven sus miembros y el administrador. Cada mensaje lo puede borrar quien lo escribió o el administrador, y se guardan los últimos 1000.
+- La pantalla en directo solo la ven los miembros del locke y el administrador. El servidor guarda en memoria la última imagen de cada jugador, solo mientras alguien mira, y nunca en disco. Quien juega ve cuántos le miran y quiénes son.
 - El historial es de solo añadir: la propia base de datos rechaza cambios y borrados. Un locke entero solo se borra con `sincrolocke-gestion` y permisos de root en la máquina, nunca desde la web.
 - El servicio corre con un usuario sin privilegios y aislado por systemd. Solo puede escribir en su carpeta de datos.
 
@@ -26,7 +27,7 @@ Si encuentras un fallo, avisa en privado desde la pestaña **Security → Report
 
 ## Versión de navegador
 
-- La ROM se prepara y se queda en el dispositivo. Al servidor solo van los datos del locke y la partida.
+- La ROM se prepara y se queda en el dispositivo. Al servidor solo van los datos del locke, la partida y, mientras alguien mira, la imagen del juego.
 - No guarda la contraseña. El token queda en el almacenamiento del navegador, ligado a esta web, y **Salir** lo borra.
 - De terceros solo carga los dibujos de los Pokémon, al ver un locke. El emulador se compila desde un commit fijado y se sirve desde el propio servidor.
 

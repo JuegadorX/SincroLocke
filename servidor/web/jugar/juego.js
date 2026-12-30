@@ -1,6 +1,7 @@
 // Una partida en marcha: emulador, pantallas, sonido, guardado y vigilancia.
 import { borrar, cargarRom, leer, poner } from "./almacen.js";
 import { Controles } from "./controles.js";
+import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
 import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
@@ -11,13 +12,14 @@ const VERSION = 1;                                    // súbela si cambia el em
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar }) {
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar, alMirar }) {
     Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
     this.envio = new Envio({ id: locke.id, clave, token, avisa, corta: cortar });
+    this.emision = new Emision(this, { id: locke.id, token, alMirar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
     try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
   }
@@ -46,6 +48,7 @@ export class Juego {
     this.listo = true; this.tPunto = this.tSubida = performance.now();
     if (this.nube.local.sucio) this.subirTodo();
     this.seguir();
+    this.emision.ciclo();
     return true;
   }
 
@@ -157,7 +160,7 @@ export class Juego {
   // --- marcha ---
   seguir() {
     if (this.marcha || !this.listo || this.roto) return;
-    this.marcha = true; this.antes = performance.now(); this.debe = 0; this.nivel = 1; this.n ||= 0; this.medida = [this.antes, 0];
+    this.marcha = true; this.antes = performance.now(); this.debe = 0; this.nivel = 1; this.n ||= 0; this.medida = [this.antes, this.n];
     this.audio?.resume().catch(() => {});
     navigator.wakeLock?.request("screen").then(w => { if (this.marcha) this.despierto = w; else w.release(); }, () => {});
     this.rueda = requestAnimationFrame(t => this.vuelta(t));
@@ -197,6 +200,7 @@ export class Juego {
   }
 
   async salir() {
+    this.emision.fin = true;
     this.parar();
     await this.conservar();
     await Promise.race([Promise.all([this.envio.acabar(), this.nube.subir()]), new Promise(si => setTimeout(si, 15000))]);

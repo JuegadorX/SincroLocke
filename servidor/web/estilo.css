@@ -107,6 +107,8 @@ tbody th { position: sticky; left: 0; background: var(--hoja); font-weight: 600;
 .tope b { font-size: 1.1rem; }
 tr th small { display: block; font-weight: 400; }
 tr.ahora > * { background: var(--oro-fondo); }
+.directo canvas { display: block; margin: auto; width: min(100%, 24rem, 55vh); image-rendering: pixelated; background: #000; border-radius: 6px; }
+.directo { scroll-margin-top: 1rem; }
 .chat { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; max-height: 22rem; overflow-y: auto; overscroll-behavior: contain; }
 .chat p { overflow-wrap: anywhere; }
 .chat button { padding: 0 .4rem; min-height: 0; font-size: .8rem; color: var(--suave); }

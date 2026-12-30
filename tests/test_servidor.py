@@ -619,3 +619,61 @@ def test_la_app_ve_el_locke_pero_no_administra(m):
         assert jefe.post(f"/api/lockes/{m.id}/{r}", json=d).status_code == 401, r
     m.mete(yo, False)
     assert jefe.get(f"/api/lockes/{m.id}").status_code == 404 and m.jefe.get(f"/api/lockes/{m.id}").status_code == 200
+
+
+# --- pantalla en directo ---
+
+def foto(x=b""):
+    return b"\xff\xd8\xff" + x + b"\xff\xd9"
+
+
+def test_directo_solo_entre_los_del_locke(m, monkeypatch):
+    monkeypatch.setattr("servidor.app.ESPERA_MIRON", .05)
+    monkeypatch.setattr("servidor.app.ESPERA_JUGADOR", .05)
+    R, V, J = f"/api/cliente/lockes/{m.id}/pantalla", f"/api/lockes/{m.id}/pantalla/{m.ana_id}", {"Content-Type": "image/jpeg"}
+    vivo = lambda: next(j["en_directo"] for j in m.ver()["jugadores"] if j["id"] == m.ana_id)
+    assert m.jefe.get(V).status_code == 404 and vivo() is False
+    assert m.lanz.post(R, json={}).json() == dict(mirando=[]) and vivo() is True
+    m.lanz.put(R, content=foto(b"antes"), headers=J)                          # sin nadie mirando no se guarda
+    assert m.jefe.get(V).status_code == 204
+    assert m.lanz.put(R, content=foto(b"uno"), headers=J).json() == dict(mirando=["jefe"])
+    r = m.jefe.get(V)
+    assert r.content == b"\0\0\0\1\0" + foto(b"uno") and r.headers["content-type"] == "application/octet-stream" and r.headers["cache-control"] == "no-store"
+    assert m.jefe.get(V + "?tras=1").status_code == 204
+    m.lanz.put(R + "?pausa=1", content=foto(b"dos"), headers=J)
+    assert m.jefe.get(V + "?tras=1").content == b"\0\0\0\2\1" + foto(b"dos")
+    # ni con otra cuenta, ni sin ella, ni mandando otra cosa
+    eva = m.nuevo()
+    eva.post("/api/registro", json=dict(usuario="eva", clave=CLAVE))
+    eva.headers["Authorization"] = "Bearer " + eva.post("/api/cliente/entrar", json=dict(usuario="eva", clave=CLAVE)).json()["token"]
+    assert [eva.get(V).status_code, eva.post(R, json={}).status_code, eva.put(R, content=foto(), headers=J).status_code] == [404] * 3
+    assert [m.nuevo().get(V).status_code, m.nuevo().post(R, json={}).status_code, m.ana.put(R, content=foto(), headers=J).status_code] == [401] * 3
+    assert [m.lanz.put(R, content=c, headers=t).status_code for c, t in ((b"<svg>", J), (foto(), {"Content-Type": "text/html"}), (foto(bytes(80 * 1024)), J))] == [400, 400, 413]
+    assert m.jefe.get(V + "?tras=x").status_code == 400
+    # quien se va deja de contar, y al cerrar el juego se acaba
+    ahora = time.monotonic()
+    monkeypatch.setattr("servidor.pantallas.time.monotonic", lambda: ahora + 8)
+    assert m.lanz.put(R, content=foto(b"tres"), headers=J).json() == dict(mirando=[])
+    monkeypatch.setattr("servidor.pantallas.time.monotonic", lambda: ahora + 60)
+    assert vivo() is False and m.jefe.get(V).status_code == 404
+
+
+def test_directo_empieza_en_cuanto_alguien_mira_y_con_tope(m, monkeypatch):
+    import asyncio, httpx
+    monkeypatch.setattr("servidor.pantallas.MAX_MIRONES", 1)
+    m.lanz.post("/api/entrar", json=dict(usuario="ana", clave=CLAVE))
+    R, V = f"/api/cliente/lockes/{m.id}/pantalla", f"/api/lockes/{m.id}/pantalla/{m.ana_id}"
+
+    async def todo():
+        def cliente(c):
+            return httpx.AsyncClient(transport=httpx.ASGITransport(app=m.app), base_url="https://testserver", headers=dict(c.headers), cookies=c.cookies)
+        async with cliente(m.lanz) as juega, cliente(m.jefe) as mira:
+            t = time.monotonic()
+            espera = asyncio.create_task(juega.post(R, json={}))
+            await asyncio.sleep(.1)
+            imagen = asyncio.create_task(mira.get(V))
+            assert (await espera).json() == dict(mirando=["jefe"])
+            assert (await juega.get(V)).status_code == 429                    # el tope es de todo el servidor
+            await juega.put(R, content=foto(b"hola"), headers={"Content-Type": "image/jpeg"})
+            assert (await imagen).content[5:] == foto(b"hola") and time.monotonic() - t < 2
+    asyncio.run(todo())

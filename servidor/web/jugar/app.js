@@ -70,7 +70,7 @@ function invitacion(p) {
 /** Todo lo del locke: los demás jugadores, rutas, niveles, cajas, historial y chat. `volver` es el botón de salida. */
 async function verLocke(id, volver) {
   T ??= await (await fetch("/tablas.json")).json();
-  const v = vistaLocke({ id, T, cada: 8000, botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
+  const v = vistaLocke({ id, T, cada: 8000, cabeceras: () => ({ Authorization: "Bearer " + sesion.token }), botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
   try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
   return v;
 }
@@ -93,7 +93,7 @@ async function tarjeta(l) {
   return h("section.panel", {}, titulo,
     h("button.principal.grande", { onclick: () => jugar(l, clave) }, "Jugar"),
     botonVer(l, estado),
-    h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto."),
+    h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto. Los de tu locke pueden ver tu pantalla en directo mientras juegas."),
     raton() && h("p.suave", {}, "Teclado: ", resumenTeclado(), " La pantalla de abajo va con el ratón. También vale un mando."),
     h("button", { onclick: () => mostrar(cabecera(), panelBotones(h, { cerrar: pantallaLockes })) }, "Configurar botones"),
     h("details", {}, h("summary", {}, "Copias de seguridad"),
@@ -155,8 +155,8 @@ async function recuperar(clave, fichero, habia, estado) {
 // --- jugar ---
 function jugar(l, clave) {
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
-  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), aviso = h("p.burbuja", { role: "status", hidden: true });
-  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto);
+  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), aviso = h("p.burbuja", { role: "status", hidden: true });
+  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto, ojo);
   const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
   const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido), tecla("R", "r"),
     h("div.cruceta", {}, ["arr", "izq", "der", "aba"].map(d => h("span." + d, { "data-dir": d }))),
@@ -164,6 +164,8 @@ function jugar(l, clave) {
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
   const capa = h("div.capa", {}, h("section.panel", {}, h("h2", {}, l.nombre), h("p", { role: "status" }, "Abriendo…")));
   let texto = "Aún no se ha enviado nada.", reloj = 0;
+  const teVen = h("p", { hidden: true });
+  const alMirar = l => { ojo.textContent = l.length ? `👁${l.length}` : ""; teVen.hidden = !l.length; teVen.textContent = `Te están viendo: ${l.join(", ")}`; };
   const avisa = (tipo, t) => {
     if (tipo === "roto") return void capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Algo ha fallado"), h("p", {}, t), h("button.principal", { onclick: () => location.reload() }, "Volver"))), capa.hidden = false;
     punto.className = "punto " + tipo;
@@ -180,7 +182,7 @@ function jugar(l, clave) {
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
       h("button", { onclick: async ev => { ev.target.disabled = true; ev.target.textContent = "Guardando y enviando…"; await j.salir(); location.reload(); } }, "Salir"),
-      nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
+      teVen, nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
     capa.hidden = false;
   };
   const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
@@ -206,7 +208,7 @@ function jugar(l, clave) {
       h("button.principal", { onclick: elige(false) }, "Volver")));
   });
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); } });
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar });
   vista.replaceChildren(h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa));
   document.body.classList.add("jugando");
   j.mandos.configurar();                               // ahora que ya están en la página se pueden colocar

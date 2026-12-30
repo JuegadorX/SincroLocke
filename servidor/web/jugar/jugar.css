@@ -27,6 +27,7 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .medio .rapido.activo { background: var(--oro); color: #23263a; }
 .menu { position: relative; width: 48px; padding: 0; background: none; border-color: transparent; font-size: 1.3rem; color: var(--suave); }
 .menu .punto { position: absolute; top: 8px; right: 4px; margin: 0; width: 9px; height: 9px; }
+.menu .ojo { position: absolute; bottom: 1px; left: 0; right: 0; font-size: .65rem; color: var(--oro); }
 .punto.bien { background: var(--bien); } .punto.regular { background: var(--regular); } .punto.mal { background: var(--mal); }
 .cruceta { grid-area: cruz; align-self: center; width: 150px; height: 150px; display: grid; grid-template: ". arr ." 1fr "izq medio der" 1fr ". aba ." 1fr / 1fr 1fr 1fr; }
 .cruceta::before { content: ""; grid-area: medio; background: #2b2f4a; }

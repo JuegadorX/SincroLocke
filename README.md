@@ -7,6 +7,7 @@ Randomlocke de Pokémon HeartGold entre amigos, vigilado en tiempo real. Se jueg
 - el equipo y las cajas de cada jugador, con naturaleza, habilidad, movimientos, IV y EV
 - el nivel máximo antes de cada gimnasio y por dónde va cada uno
 - avisos cuando algo huele a trampa
+- la pantalla en directo de quien juega desde el navegador o el móvil
 - un chat para cada locke
 
 Y con un botón, el equipo vivo de cualquiera sale listo para importarlo en [Pokémon Showdown](https://play.pokemonshowdown.com/) y hacer torneos.
@@ -32,6 +33,12 @@ Abre el juego siempre desde el lanzador. El exe no está firmado, así que Windo
 3. Pulsa **Jugar**. En el móvil salen los botones en pantalla; en el ordenador valen el teclado, el ratón y un mando. En **Configurar botones** se cambian las teclas y los botones del mando, y en el móvil se colocan y agrandan los de la pantalla. El botón **×1** acelera el juego a ×2 y ×3, hasta donde llegue el dispositivo.
 
 Con **Ver el locke y el chat**, en la lista de lockes o en el menú de pausa ☰, ves ahí mismo a los demás jugadores, las rutas, los niveles, las cajas, el historial y el chat.
+
+### Ver la pantalla de otro en directo
+
+Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando esa persona juega desde el navegador o el móvil; con melonDS no se puede. Van las dos pantallas, sin sonido, a unas 5 imágenes por segundo o menos según la conexión y el dispositivo. Cualquiera del locke puede mirar sin pedir permiso, y quien juega ve cuántos le miran junto al botón ☰.
+
+Las imágenes pasan por la Raspberry y gastan en torno a 0,6 Mbps de subida por espectador. Por eso hay un máximo de 12 a la vez, que se cambia en `servidor/pantallas.py`. Si no mira nadie, no se envía nada.
 
 ### Autoguardado y cambio de dispositivo
 
