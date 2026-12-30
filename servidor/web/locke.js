@@ -209,6 +209,7 @@ const FRASE = {
   muerte: d => `pierde a ${d.mote || especie(d.especie)} (${especie(d.especie)}, nivel ${d.nivel}) en ${lugar(d.lugar)}${d.rival ? ` contra ${especie(d.rival)}` : ""}`,
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
   anulado: d => `tenía anotad${d.que === "muerte" ? "a una muerte" : "o un encuentro"} (${especie(d.especie)}, ${lugar(d.lugar)}) que ${d.por} ha anulado: ${d.motivo}`,
+  revisado: d => `tenía un aviso que ${d.por} ha dado por revisado: ${d.motivo}`,
   aviso_atras: d => `ha vuelto atrás en el tiempo: de ${reloj(d.de)} a ${reloj(d.a)}. Ha cargado un estado o una partida anterior`,
   aviso_hueco: d => `ha jugado ${Math.round((d.a - d.de) / 60)} min sin el lanzador abierto`,
   aviso_otra_partida: d => `ha cambiado a otra partida distinta (${d.nombre})`,
@@ -221,14 +222,18 @@ const FRASE = {
   aviso_clon: d => `vuelve a tener a ${d.mote || especie(d.especie)}, que ya había cambiado con otro jugador. Ha seguido desde una partida de antes del intercambio`,
   aviso_trucos: () => "tiene activados los trucos de melonDS",
 };
-const aclarado = x => datos.historial.some(y => y.tipo === "repetido" && y.datos.aviso === x.id);
+const aclarado = x => datos.historial.find(y => (y.tipo === "repetido" || y.tipo === "revisado") && y.datos.aviso === x.id);
 const esAviso = x => x.tipo.startsWith("aviso_") && !aclarado(x);
 const aclarar = x => admin && x.tipo === "aviso_captura_extra" && !aclarado(x) && h("button.liso", { onclick: async () => {
   if (!confirm("¿El primero de esa ruta era de una línea evolutiva que ya tenía? El servidor lo comprobará, y quedará escrito en el historial que lo confirmas tú.")) return;
   try { await api(`/lockes/${datos.locke.id}/repetido`, { aviso: x.id }); refrescar(); } catch (e) { alert(e.message); }
 } }, "Era un repetido");
+const revisar = x => admin && esAviso(x) && h("button.liso", { onclick: async () => {
+  const motivo = prompt("¿Por qué lo das por revisado? Dejará de salir arriba, y el motivo quedará escrito en el historial:");
+  if (motivo) try { await api(`/lockes/${datos.locke.id}/revisar`, { aviso: x.id, motivo }); refrescar(); } catch (e) { alert(e.message); }
+} }, "Dar por revisado");
 const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.sucesos", {}, datos.historial.map(x => h("li", {}, h("small.num", {}, cuando(x.momento)),
-  h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b", {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && " (aclarado: el primero era un repetido)", " ", aclarar(x))))))
+  h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b", {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && (aclarado(x).tipo === "revisado" ? " (revisado)" : " (aclarado: el primero era un repetido)"), " ", aclarar(x), " ", revisar(x))))))
   : h("p.panel.vacia", {}, "Aquí quedará escrito todo lo que pase.");
 
 const PESTANAS = { rutas: ["Rutas", rutas], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], intercambios: ["Intercambios", intercambios], historial: ["Historial", historial] };

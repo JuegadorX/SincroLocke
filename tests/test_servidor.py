@@ -558,6 +558,19 @@ def test_aclarar_un_aviso_antiguo(m):
     assert aclara(a).status_code == 409 and len(rutas(m)[1]) == 1
 
 
+def test_dar_un_aviso_por_revisado(m):
+    revisa = lambda i, quien=None, motivo="Fue sin querer": (quien or m.jefe).post(f"/api/lockes/{m.id}/revisar", json=dict(aviso=i, motivo=motivo)).status_code
+    muere, usa = dict(tipo="muerte", mapa=33, mon=mon(), rival=16), dict(tipo="activo", mapa=33, uid="00000001")
+    m.manda(envio(sucesos=[muere, usa]))
+    h = m.ver()["historial"]
+    a, muerte = [next(x["id"] for x in h if x["tipo"] == t) for t in ("aviso_muerto_usado", "muerte")]
+    assert [revisa(a, m.ana), revisa(a, m.lanz), revisa(muerte), revisa(9999), revisa(a, motivo="")] == [403, 401, 404, 404, 400]
+    assert revisa(a) == 200 and revisa(a) == 409
+    v = m.ver()
+    assert v["historial"][0]["datos"] == dict(aviso=a, por="jefe", motivo="Fue sin querer") and v["historial"][0]["usuario"] == m.ana_id
+    assert a in [x["id"] for x in v["historial"]] and len(v["muertes"]) == 1          # el aviso y la muerte siguen ahí
+
+
 # --- nivel máximo de cada gimnasio ---
 
 def gana(i, *niveles):

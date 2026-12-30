@@ -154,7 +154,7 @@ python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --ad
 
 El nivel máximo de cada gimnasio es el del Pokémon más alto del líder en el HeartGold original. Si tu randomizador cambia los niveles de los entrenadores, cambia también `topes` en `servidor/web/tablas.json`. La Liga y Rojo salen en la tabla, pero no se comprueban porque no dan medalla. Con un lanzador anterior a la versión 1.7.0, la medalla queda apuntada como «sin comprobar».
 
-Los avisos no castigan a nadie: el grupo decide. Un cierre inesperado del emulador también puede provocar uno.
+Los avisos no castigan a nadie: el grupo decide. El administrador puede dar uno por revisado en el historial, escribiendo el motivo: deja de salir junto al jugador, pero no se borra. Un cierre inesperado del emulador también puede provocar uno.
 
 **Límite importante:** el lanzador y el emulador del navegador se ejecutan en el dispositivo del jugador. Alguien con conocimientos de programación podría modificarlos y enviar datos falsos. Esto frena las trampas habituales entre amigos, no a un atacante decidido.
 

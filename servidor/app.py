@@ -484,6 +484,22 @@ def crear_app(carpeta, hosts=()):
         avisar(l["id"], r)
         return JSONResponse({})
 
+    async def revisar(req):
+        """El administrador da por revisado un aviso: deja de contar, pero el aviso y el motivo quedan en el historial."""
+        a = quien(req, admin=True)
+        l = el_locke(req, a)
+        d = v.dic(await cuerpo(req, 4096), dict(aviso=v.rango(1, 2**53), motivo=lambda x: v.texto(x, 200, 3)))
+        nuevos = []
+        with db.tx() as c:
+            f = c.execute("SELECT usuario FROM historial WHERE id=? AND locke=? AND tipo LIKE 'aviso\\_%' ESCAPE '\\'", (d["aviso"], l["id"])).fetchone()
+            if not f:
+                raise HTTPException(404, "Ese aviso no existe")
+            if c.execute("SELECT 1 FROM historial WHERE locke=? AND tipo IN ('repetido','revisado') AND json_extract(datos,'$.aviso')=?", (l["id"], d["aviso"])).fetchone():
+                raise HTTPException(409, "Ese aviso ya estaba aclarado.")
+            anotar(c, l["id"], f["usuario"], "revisado", dict(aviso=d["aviso"], por=a["nombre"], motivo=d["motivo"]), nuevos)
+        avisar(l["id"], nuevos)
+        return JSONResponse({})
+
     async def chat(req):
         """Con `texto`, escribe. Con `borrar`, quita un mensaje: cada uno los suyos, y el administrador, todos."""
         u = mira(req)
@@ -716,7 +732,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]), Route(L + "/intercambios", permitir, methods=["POST"]),
         Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
