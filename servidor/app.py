@@ -10,7 +10,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import validar as v
+from . import tratos, validar as v
 from .db import Base
 from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
 from .reglas import anotar, aplicar, era_repetido
@@ -105,7 +105,7 @@ def crear_app(carpeta, hosts=()):
     lim_registro = Limite(10, 3600)
     lim_datos, lim_parche = Limite(120, 60), Limite(20, 3600)
     lim_partida = Limite(90, 600)
-    lim_chat = Limite(20, 60)
+    lim_chat, lim_trato = Limite(20, 60), Limite(30, 60)
     lim_pantalla, lim_mirar, lim_espera = Limite(900, 60), Limite(1500, 60), Limite(60, 60)
     pantallas = Pantallas()
 
@@ -222,6 +222,7 @@ def crear_app(carpeta, hosts=()):
     # --- lockes ---
     # En un locke con ROM distintas, cada uno recibe los datos de la suya. El lanzador no nota la diferencia.
     LISTA = ("SELECT l.id,l.nombre,l.desde_bolas,l.creado," + ",".join(f"COALESCE(l.{k},r.{k}) {k}" for k in ("parche_sha", "base_sha", "final_sha", "final_tam")) +
+             ",(SELECT group_concat(final_sha) FROM roms_antes WHERE locke=l.id AND nueva_sha=r.final_sha) antes"
              ",(SELECT count(*) FROM miembros WHERE locke=l.id) jugadores,(SELECT count(*) FROM roms WHERE locke=l.id) roms "
              "FROM lockes l LEFT JOIN roms r ON r.locke=l.id AND r.usuario=? WHERE ? OR l.id IN (SELECT locke FROM miembros WHERE usuario=?) ORDER BY l.id DESC")
 
@@ -274,6 +275,58 @@ def crear_app(carpeta, hosts=()):
         with db.tx() as c:
             c.execute("UPDATE lockes SET publico=? WHERE id=?", (d["publico"], l["id"]))
         return JSONResponse({})
+
+    async def permitir(req):
+        l = el_locke(req, quien(req, admin=True))
+        d = v.dic(await cuerpo(req, 4096), dict(intercambios=v.booleano))
+        with db.tx() as c:
+            c.execute("UPDATE lockes SET intercambios=? WHERE id=?", (d["intercambios"], l["id"]))
+        avisar(l["id"], [])
+        return JSONResponse({})
+
+    async def intercambio(req):
+        """Proponer uno, o aceptarlo, cancelarlo y hacerlo. Al aceptar ya se intenta; si falta algo, devuelve qué."""
+        u = mira(req)
+        l = el_locke(req, u)
+        if not miembro(u, l["id"]):
+            raise HTTPException(403, "No estás en este locke")
+        if not lim_trato.permite(u["id"]):
+            raise HTTPException(429, "Vas muy rápido. Espera un momento.")
+        n, d = req.path_params.get("trato"), await cuerpo(req, 4096)
+        if n is None:
+            d = v.dic(d, dict(con=v.rango(1, 2**53), doy=v.uid, pido=v.uid))
+        elif (d := v.dic(d, dict(que=lambda x: v.texto(x, 10))))["que"] not in ("aceptar", "cancelar", "cambiar"):
+            raise v.Invalido("Datos no válidos")
+
+        def guardar():
+            creados = []
+            try:
+                with db.tx() as c:
+                    if d.get("que") != "cancelar" and not c.execute("SELECT 1 FROM lockes WHERE id=? AND intercambios", (l["id"],)).fetchone():
+                        raise HTTPException(409, "En este locke no se permiten intercambios")
+                    if n is None:
+                        if malo := tratos.proponer(c, l["id"], u["id"], d["con"], d["doy"], d["pido"]):
+                            raise HTTPException(409, malo)
+                        return [], []
+                    x = c.execute("SELECT * FROM intercambios WHERE id=? AND locke=? AND ? IN (de,a)", (n, l["id"], u["id"])).fetchone()
+                    if not x:
+                        raise HTTPException(404, "Ese intercambio no existe o no es tuyo")
+                    vale = dict(cancelar=x["estado"] in ("propuesto", "aceptado"), aceptar=x["estado"] == "propuesto" and x["a"] == u["id"], cambiar=x["estado"] == "aceptado")
+                    if not vale[d["que"]]:
+                        raise HTTPException(409, "Ese intercambio ya no está así. Mira cómo ha quedado.")
+                    if d["que"] == "cancelar":
+                        c.execute("UPDATE intercambios SET estado='cancelado',momento=? WHERE id=?", (int(time.time()), n))
+                        return [], []
+                    c.execute("UPDATE intercambios SET estado='aceptado' WHERE id=?", (n,))
+                    return tratos.hacer(c, carpeta, x, creados)
+            except BaseException:
+                for r in creados:
+                    with contextlib.suppress(OSError):
+                        os.remove(r)
+                raise
+        faltan, nuevos = await run_in_threadpool(guardar)
+        avisar(l["id"], nuevos)
+        return JSONResponse(dict(faltan=faltan))
 
     async def recibir(req, guardar):
         """Guarda un parche subido. `guardar(c, d)` lo apunta dentro de una transacción y devuelve los ficheros que sobran."""
@@ -365,8 +418,10 @@ def crear_app(carpeta, hosts=()):
         for x in his:
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
-            yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
+            yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado", "intercambios")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his,
             mensajes=db.todo("SELECT m.id,m.usuario,u.nombre,m.momento,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? ORDER BY m.id DESC LIMIT 100", l["id"])[::-1],
+            intercambios=[dict(x, doy=json.loads(x["doy"]), pido=json.loads(x["pido"])) for x in db.todo(
+                "SELECT id,de,a,doy,pido,estado,momento FROM intercambios WHERE locke=? AND estado<>'cancelado' ORDER BY estado='hecho', id DESC LIMIT 60", l["id"])],
             encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado,repetido FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
             saltados=db.todo("SELECT usuario,lugar,especie,repetido FROM encuentros WHERE locke=? AND anulado=2 ORDER BY id", l["id"]),
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
@@ -497,7 +552,11 @@ def crear_app(carpeta, hosts=()):
         nuevos = await run_in_threadpool(guardar)
         if nuevos or "estado" in d or "cajas" in d:
             avisar(l["id"], nuevos)
-        return JSONResponse({})
+        # La app dice hasta qué mensaje ha leído y se le contesta cuántos hay nuevos de los demás
+        leido = req.query_params.get("leido", "")
+        if not (leido.isascii() and leido.isdigit() and len(leido) < 16):
+            return JSONResponse({})
+        return JSONResponse(db.uno("SELECT (SELECT COALESCE(max(id),0) FROM mensajes WHERE locke=?1) ultimo,(SELECT count(*) FROM mensajes WHERE locke=?1 AND id>?2 AND usuario<>?3) nuevos", l["id"], int(leido), u["id"]))
 
     # Las partidas son privadas: cada uno solo llega a la suya. El servidor no las abre, solo las guarda.
     def jugador(req):
@@ -654,7 +713,8 @@ def crear_app(carpeta, hosts=()):
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
         Route("/api/lanzador", lanzador),
-        Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]),
+        Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]), Route(L + "/intercambios", permitir, methods=["POST"]),
+        Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),

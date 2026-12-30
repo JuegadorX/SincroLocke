@@ -68,15 +68,15 @@ function invitacion(p) {
 }
 
 /** Todo lo del locke: los demás jugadores, rutas, niveles, cajas, historial y chat. `volver` es el botón de salida. */
-async function verLocke(id, volver) {
+async function verLocke(id, volver, alLeer) {
   T ??= await (await fetch("/tablas.json")).json();
-  const v = vistaLocke({ id, T, cada: 8000, cabeceras: () => ({ Authorization: "Bearer " + sesion.token }), botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
+  const v = vistaLocke({ id, T, alLeer, cada: 8000, cabeceras: () => ({ Authorization: "Bearer " + sesion.token }), botones: () => [volver()], api: (ruta, datos) => pedir(ruta, { token: sesion.token, datos }) });
   try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
   return v;
 }
 const botonVer = (l, estado) => h("button", { onclick: async ev => {
   const b = ev.target; b.disabled = true;
-  try { const v = await verLocke(l.id, () => h("button", { onclick: pantallaLockes }, "Volver")); mostrar(cabecera(h("span.suave", {}, sesion.nombre)), v.nodo); document.body.classList.add("mirando"); mirando = v; }
+  try { const v = await verLocke(l.id, () => h("button", { onclick: pantallaLockes }, "Volver"), n => poner(`chat/${sesion.nombre}/${l.id}`, n).catch(() => {})); mostrar(cabecera(h("span.suave", {}, sesion.nombre)), v.nodo); document.body.classList.add("mirando"); mirando = v; }
   catch (e) { estado.textContent = e.message; b.disabled = false; }
 } }, "Ver el locke y el chat");
 
@@ -84,10 +84,11 @@ async function tarjeta(l) {
   const clave = `${sesion.nombre}/${l.id}`, [ficha, sav] = await Promise.all(["rom/", "sav/"].map(k => leer(k + clave)));
   const estado = h("p.suave", { role: "status" }), titulo = h("h2", {}, l.nombre);
   if (!l.final_sha) return h("section.panel", {}, titulo, h("p.suave", {}, "Todavía no hay ROM para ti. Avisa al administrador."), botonVer(l, estado), estado);
+  const nueva = ficha && (l.antes || "").split(",").includes(ficha.sha);
   if (ficha?.sha !== l.final_sha) {
     const fichero = h("input", { type: "file", hidden: true, onchange: () => fichero.files[0] && preparar(l, clave, fichero.files[0], estado, boton) });
     const boton = h("button.principal", { onclick: () => fichero.click() }, "Elegir mi HeartGold");
-    return h("section.panel", {}, titulo, h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, botonVer(l, estado), fichero, estado);
+    return h("section.panel", {}, titulo, nueva && h("p.nota", {}, "Hay una versión nueva de tu ROM. Elige otra vez tu HeartGold: tu partida sigue donde la dejaste."), h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, botonVer(l, estado), fichero, estado);
   }
   const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) }), previa = await leer("previa/" + clave);
   return h("section.panel", {}, titulo,
@@ -155,8 +156,8 @@ async function recuperar(clave, fichero, habia, estado) {
 // --- jugar ---
 function jugar(l, clave) {
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
-  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), aviso = h("p.burbuja", { role: "status", hidden: true });
-  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto, ojo);
+  const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), globo = h("span.nuevos", { hidden: true }), aviso = h("p.burbuja", { role: "status", hidden: true });
+  const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", punto, ojo, globo);
   const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
   const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido), tecla("R", "r"),
     h("div.cruceta", {}, ["arr", "izq", "der", "aba"].map(d => h("span." + d, { "data-dir": d }))),
@@ -164,7 +165,8 @@ function jugar(l, clave) {
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
   const capa = h("div.capa", {}, h("section.panel", {}, h("h2", {}, l.nombre), h("p", { role: "status" }, "Abriendo…")));
   let texto = "Aún no se ha enviado nada.", reloj = 0;
-  const teVen = h("p", { hidden: true });
+  const teVen = h("p", { hidden: true }), botonChat = h("button", { onclick: ev => ver(ev) }, "Ver el locke y el chat");
+  const alChat = n => { globo.hidden = !n; globo.textContent = `💬 ${n > 99 ? "99+" : n}`; botonChat.textContent = "Ver el locke y el chat" + (n ? ` (${n === 1 ? "1 mensaje nuevo" : `${n} mensajes nuevos`})` : ""); };
   const alMirar = l => { ojo.textContent = l.length ? `👁${l.length}` : ""; teVen.hidden = !l.length; teVen.textContent = `Te están viendo: ${l.join(", ")}`; };
   const avisa = (tipo, t) => {
     if (tipo === "roto") return void capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Algo ha fallado"), h("p", {}, t), h("button.principal", { onclick: () => location.reload() }, "Volver"))), capa.hidden = false;
@@ -178,7 +180,7 @@ function jugar(l, clave) {
     const nota = h("p.suave", { role: "status" }, texto);
     capa.replaceChildren(h("section.panel", {}, h("h2", {}, titulo),
       h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando"),
-      h("button", { onclick: ver }, "Ver el locke y el chat"),
+      botonChat,
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
       h("button", { onclick: async ev => { ev.target.disabled = true; ev.target.textContent = "Guardando y enviando…"; await j.salir(); location.reload(); } }, "Salir"),
@@ -188,7 +190,8 @@ function jugar(l, clave) {
   const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
     ev.target.disabled = true;
     try {
-      const v = await verLocke(l.id, () => h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego"));
+      const v = await verLocke(l.id, () => h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego"), n => j.envio.lee(n));
+      ev.target.disabled = false;
       capa.replaceChildren(h("div.mirador", {}, v.nodo)); capa.scrollTop = 0;
     } catch (e) { ev.target.disabled = false; capa.querySelector("[role=status]").textContent = e.message; }
   };
@@ -208,7 +211,7 @@ function jugar(l, clave) {
       h("button.principal", { onclick: elige(false) }, "Volver")));
   });
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar });
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat });
   vista.replaceChildren(h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa));
   document.body.classList.add("jugando");
   j.mandos.configurar();                               // ahora que ya están en la página se pueden colocar

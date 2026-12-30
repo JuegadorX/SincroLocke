@@ -77,6 +77,7 @@ class Nube:
     def __init__(self, srv, locke, ruta_rom, escribir, con_estado=True, usuario=None):
         self.usuario = usuario
         self.srv, self.escribir, self.con_estado, self.sha = srv, escribir, con_estado, locke["final_sha"]
+        self.valen = {self.sha, *(locke.get("antes") or "").split(",")}      # también los autoguardados de ROM anteriores compatibles
         self.api, c = f"/api/cliente/lockes/{int(locke['id'])}/partida", os.path.dirname(ruta_rom)
         self.sav, self.ml, self.punto, self.sync = (os.path.join(c, x) for x in ("locke.sav", "locke.ml8", "punto.json", "sync.json"))
         self.turno, self.cortada, self.espera, self.cerrojo = None, False, {}, threading.Lock()
@@ -163,7 +164,7 @@ class Nube:
                 os.replace(r, r + ".anterior")
         if sav:
             self.escribir(self.sav, sav)
-        if ficha and ficha.get("sha") == self.sha:
+        if ficha and ficha.get("sha") in self.valen:
             self.escribir(self.ml, estado)
             self.escribir(self.punto, json.dumps(dict(ficha, sav=huella(sav))).encode())
         self.apuntar(base=self.remoto["version"], sucio=False)
@@ -174,7 +175,7 @@ class Nube:
             f = json.loads(leer(self.punto) or b"{}")
         except ValueError:
             return None
-        ok = self.con_estado and f and f.get("sha") == self.sha and f.get("sav") == huella(leer(self.sav)) and os.path.exists(self.ml)
+        ok = self.con_estado and f and f.get("sha") in self.valen and f.get("sav") == huella(leer(self.sav)) and os.path.exists(self.ml)
         return f if ok else None
 
     def anotar_punto(self, tiempo, memoria):

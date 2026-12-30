@@ -142,7 +142,7 @@ def subir_partidas(srv, lockes, melonds, usuario):
         with UNA_A_UNA:
             n.mirar_local()
             # si la ROM no es la de esta cuenta, la partida tampoco
-            if n.local["sucio"] and huella(leer(ruta)) == l["final_sha"] and n.subir_pendiente():
+            if n.local["sucio"] and huella(leer(ruta)) in n.valen and n.subir_pendiente():
                 subidas.append(l["nombre"])
     return subidas
 

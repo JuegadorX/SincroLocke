@@ -3,19 +3,23 @@ import { leer, poner } from "./almacen.js";
 import { pedir, SinRed } from "./red.js";
 
 export class Envio {
-  constructor({ id, clave, token, avisa, corta }) {
-    Object.assign(this, { ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
+  constructor({ id, clave, token, avisa, corta, alChat = () => {} }) {
+    Object.assign(this, { alChat, kChat: "chat/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
     this.mandado = { fijo: null, cajas: null, t: -Infinity };
     this.despierta = () => {};
   }
 
   async abrir() {
     const c = await leer(this.k);
+    this.leido = await leer(this.kChat);
     if (Array.isArray(c)) this.cola = c.slice(0, 2000);
     this.ciclo();
   }
 
   guardar() { return poner(this.k, this.cola).catch(() => {}); }
+
+  /** El jugador ha visto el chat hasta ese mensaje. */
+  lee(id) { this.leido = Math.max(id, this.leido || 0); this.alChat(0); poner(this.kChat, this.leido).catch(() => {}); }
 
   apunta(estado, sucesos, cajas) {
     this.estado = estado;
@@ -29,7 +33,9 @@ export class Envio {
     if (!estado || this.cortado) return;
     const datos = { seguido: this.seguido, trucos: false, estado, sucesos, turno: this.turno };
     if (!urgente && cajas && cajas !== this.mandado.cajas) datos.cajas = cajas;
-    await pedir(this.ruta, { token: this.token, datos, urgente });
+    const r = await pedir(`${this.ruta}?leido=${this.leido ?? 0}`, { token: this.token, datos, urgente });
+    if (this.leido === undefined) this.lee(r.ultimo || 0);        // la primera vez, lo que ya había no cuenta como nuevo
+    else this.alChat(r.nuevos || 0);
     this.mandado = { fijo: fijo(estado), cajas: datos.cajas || this.mandado.cajas, t: performance.now() };
     this.seguido = true;
     const enviados = new Set(sucesos);

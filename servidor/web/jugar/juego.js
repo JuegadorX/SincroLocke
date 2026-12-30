@@ -12,13 +12,13 @@ const VERSION = 1;                                    // súbela si cambia el em
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar, alMirar }) {
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar, alMirar, alChat }) {
     Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
-    this.envio = new Envio({ id: locke.id, clave, token, avisa, corta: cortar });
+    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, corta: cortar });
     this.emision = new Emision(this, { id: locke.id, token, alMirar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
     try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
@@ -26,7 +26,7 @@ export class Juego {
 
   async abrir(avisa) {
     const ficha = await leer("rom/" + this.clave);
-    this.sha = ficha.sha;
+    this.sha = ficha.sha; this.valen = [this.sha, ...(this.locke.antes || "").split(",")];      // también los puntos de ROM anteriores compatibles
     avisa("Buscando tu partida…");
     if (!await this.elegirPartida(avisa)) return false;
     avisa("Abriendo el emulador…");
@@ -39,7 +39,7 @@ export class Juego {
     if (sav) M.HEAPU8.set(new Uint8Array(sav), s);
     if (M._arrancar(this.audio?.sampleRate || 48000)) throw Error("El emulador no ha podido abrir el juego.");
     this.curva = curvas(M.HEAPU8.subarray(p, p + ficha.tam));
-    await this.volverAlPunto(ficha.sha);
+    await this.volverAlPunto();
     await this.envio.abrir();
     this.corte = new AbortController();
     const o = { signal: this.corte.signal };
@@ -76,7 +76,7 @@ export class Juego {
     if (hay && (d.que === "conflicto" || leerPartida(s).id !== leerPartida(sav && new Uint8Array(sav)).id))      // la que había aquí se puede recuperar
       await poner("previa/" + k, { sav, punto, t: r.local.t, tiempo: r.local.tiempo });
     let p = d.punto ? desempaquetar(await this.nube.baja("web")) : null;
-    if (p && (p.sha !== this.sha || p.version !== VERSION)) p = null;
+    if (p && (!this.valen.includes(p.sha) || p.version !== VERSION)) p = null;
     await (s ? poner("sav/" + k, s.buffer) : borrar("sav/" + k));
     await (p ? poner("punto/" + k, { ...p, gz: true, intentos: 0 }) : borrar("punto/" + k));
     await this.nube.apunta({ base: r.version, sucio: false });
@@ -101,10 +101,10 @@ export class Juego {
   }
 
   // --- autoguardado: seguir donde estaba aunque se cierre sin guardar ---
-  async volverAlPunto(sha) {
+  async volverAlPunto() {
     const k = "punto/" + this.clave, x = await leer(k), M = this.M;
     if (!x) return;
-    if (x.sha !== sha || x.version !== VERSION || x.intentos >= 2) return borrar(k);
+    if (!this.valen.includes(x.sha) || x.version !== VERSION || x.intentos >= 2) return borrar(k);
     await poner(k, { ...x, intentos: x.intentos + 1 });     // si al cargarlo se cierra la app, que no se repita sin fin
     const datos = x.gz ? await gunzip(x.datos) : x.datos, p = M._estado_memoria(datos.length);
     M.HEAPU8.set(datos, p);

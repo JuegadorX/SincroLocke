@@ -41,7 +41,7 @@ export function diferencias(a, b) {
 const hex = async d => [...new Uint8Array(await crypto.subtle.digest("SHA-256", d))].map(x => x.toString(16).padStart(2, "0")).join("");
 
 // --- a qué generación corresponden sus estadísticas y movimientos (el randomizador puede actualizarlos) ---
-function fichero(d, ruta) {
+export function fichero(d, ruta) {
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength), fnt = v.getUint32(0x40, true), fat = v.getUint32(0x48, true);
   let carpeta = 0xf000, n = 0;
   const partes = ruta.split("/");
@@ -64,7 +64,7 @@ function fichero(d, ruta) {
   }
 }
 
-function piezas(d) {                                  // contenido de un NARC
+export function piezas(d) {                                  // contenido de un NARC
   const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
   let b = 0x10 + v.getUint32(0x14, true);
   b += v.getUint32(b + 4, true) + 8;

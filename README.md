@@ -40,6 +40,18 @@ Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando e
 
 Las imágenes pasan por la Raspberry y gastan en torno a 0,6 Mbps de subida por espectador. Por eso hay un máximo de 12 a la vez, que se cambia en `servidor/pantallas.py`. Si no mira nadie, no se envía nada.
 
+Mientras juegas en el navegador, un 💬 junto al ☰ dice cuántos mensajes nuevos hay en el chat. Se pone a cero al abrirlo.
+
+### Intercambios entre jugadores
+
+El administrador los activa en **Añadir jugadores → Permitir intercambios**. Valen entre melonDS y navegador:
+
+1. En la pestaña **Intercambios** eliges qué das, a quién y qué quieres. El otro lo acepta o lo rechaza.
+2. Los dos dejáis el Pokémon **en el PC**, guardáis desde el menú del juego y salís.
+3. Medio minuto después, cualquiera de los dos pulsa **Hacer el cambio**. Si falta algo, dice qué.
+
+Al volver a abrir el juego, cada uno tiene en su caja el del otro, con su nivel, ataques, IV y objeto. No evolucionan por el cambio. Como en cualquier intercambio, ganan más experiencia y pueden no obedecer si tienen demasiado nivel para tus medallas. Los muertos y los huevos no se pueden cambiar.
+
 ### Autoguardado y cambio de dispositivo
 
 El juego se guarda solo cada minuto, aunque no guardes dentro del juego. La copia del servidor se renueva cada tres minutos, al guardar dentro del juego y al cerrar. Al abrir el lanzador también se suben las partidas que solo estén en ese ordenador. Si abres la partida en otro dispositivo con tu cuenta, sigue por donde ibas, y la que quede abierta en el anterior deja de enviarse.
@@ -67,6 +79,22 @@ Guarda tus ajustes en el randomizador (**Save Settings**) y repite esta orden ca
 ```sh
 java -Xmx4096M -jar PokeRandoZX.jar cli -s ajustes.rnqs -i original.nds -o jugador_1.nds
 ```
+
+### Evoluciones por intercambio, a nivel
+
+`herramientas/evoluciones.mjs` cambia en unas ROM ya hechas las evoluciones por intercambio por evoluciones a nivel. No toca nada más, así que la semilla y las partidas siguen valiendo. Haunter, Kadabra, Machoke y Graveler evolucionan a nivel 37; la lista completa está en el propio archivo. Con Node:
+
+```sh
+node herramientas/evoluciones.mjs original.nds carpeta_con_las_roms carpeta_nueva
+```
+
+Si el locke ya ha empezado, copia el `cambio.roms` resultante al servidor y cambia las ROM de todos a la vez:
+
+```sh
+sudo sincrolocke-gestion cambiar-roms NÚMERO_DEL_LOCKE < cambio.roms
+```
+
+En el navegador, cada jugador tendrá que elegir otra vez su HeartGold original. El lanzador lo hace solo.
 
 ### Torneos en Showdown
 
@@ -117,6 +145,7 @@ python -m PyInstaller --onefile --windowed --noupx --icon cliente/icono.ico --ad
 | Cargar un estado del emulador | Aviso: el reloj del juego retrocede. Seguir desde el autoguardado no cuenta |
 | Usar a un Pokémon muerto | Aviso |
 | Capturar un segundo Pokémon en la ruta | Aviso |
+| Cambiar un Pokémon y seguir desde una copia de antes, para tener los dos | Aviso: vuelve a tener uno que ya había cambiado |
 | El primero de la ruta es de una línea evolutiva que ya tenía | Puede saltárselo sin aviso: cuenta el siguiente. Si lo captura, cuenta ese |
 | Pasarse del nivel máximo de un gimnasio | Aviso al ganar la medalla. Cuenta el equipo de antes del combate: subir de nivel durante la pelea vale |
 | Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |

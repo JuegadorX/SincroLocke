@@ -12,8 +12,8 @@ export function h(tipo, props, ...hijos) {
   return e;
 }
 
-/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones()`: lo que va junto al título. `cada`: ms entre repasos. `cabeceras()`: las de la sesión, si no va por cookie. */
-export function vistaLocke({ id, api, T, admin = false, botones, cada = 30000, cabeceras = () => ({}) }) {
+/** `api(ruta, datos)`: habla con el servidor. `admin`: enseña lo que solo puede hacer el administrador. `botones()`: lo que va junto al título. `cada`: ms entre repasos. `cabeceras()`: las de la sesión, si no va por cookie. `alLeer(id)`: hasta qué mensaje del chat se ha visto. */
+export function vistaLocke({ id, api, T, admin = false, botones, cada = 30000, cabeceras = () => ({}), alLeer = () => {} }) {
 let pestana = "rutas", cajasDe = null, datos = null;
 const ficha = h("dialog", { onclick: e => { if (e.target === ficha) ficha.close(); } });
 const especie = n => T.especies[n] || "¿?";
@@ -121,6 +121,53 @@ function niveles() {
     h("p.suave", {}, "Se comprueba solo al ganar cada medalla y, si alguien se pasó, sale un aviso. La Liga y Rojo no dan medalla, así que ahí no se comprueba. A Aníbal, Fredo y Yasmina, y a los de Kanto, puedes ir en otro orden: cuenta el nivel de cada uno."));
 }
 
+// --- intercambios ---
+const quien = id_ => datos.jugadores.find(j => j.id === id_)?.nombre || "Alguien", unMon = m => `${m.mote && m.mote.toLowerCase() !== especie(m.especie).toLowerCase() ? `${m.mote} (${especie(m.especie)})` : especie(m.especie)}, nivel ${m.nivel}`;
+const faltan = new Map();                             // lo último que ha dicho el servidor de cada intercambio
+async function trata(x, que) {
+  try { const r = await api(`/lockes/${id}/intercambio/${x.id}`, { que }); faltan.set(x.id, r.faltan); } catch (e) { faltan.set(x.id, [e.message]); }
+  await refrescarYa();
+}
+const refrescarYa = () => cargar().catch(() => {});
+function intercambios() {
+  const mio = datos.jugadores.some(j => j.id === datos.yo), l = datos.intercambios;
+  const lado = (u, m) => h("div.lado", {}, h("small", {}, `${quien(u)} da`), sprite(m.especie, false, m.shiny), h("b", {}, unMon(m)));
+  const carta = x => {
+    const soy = [x.de, x.a].includes(datos.yo), otro = quien(x.de === datos.yo ? x.a : x.de), f = faltan.get(x.id) || [];
+    const b = (t, que, p) => h("button" + (p ? ".principal" : ""), { onclick: ev => { ev.target.disabled = true; trata(x, que); } }, t);
+    return h("section.panel.trato", {}, h("div.trueque", {}, lado(x.de, x.doy), h("span", { "aria-hidden": "true" }, "⇄"), lado(x.a, x.pido)),
+      x.estado === "hecho" ? h("p.suave", {}, `Hecho el ${cuando(x.momento)}.`) : x.estado === "propuesto" ? h("p", {}, soy && x.de === datos.yo ? `Esperando a que ${otro} conteste.` : `Propuesta de ${quien(x.de)}.`)
+        : h("p", {}, "Aceptado. Los dos tenéis que dejar el Pokémon en el PC, guardar desde el menú del juego y salir. Después, uno pulsa «Hacer el cambio»."),
+      f.length > 0 && h("ul.faltan", { role: "status" }, f.map(t => h("li", {}, t))),
+      soy && x.estado !== "hecho" && h("div.fila", {}, x.estado === "propuesto" && x.a === datos.yo && b("Aceptar", "aceptar", true), x.estado === "aceptado" && datos.locke.intercambios && b("Hacer el cambio", "cambiar", true),
+        b(x.estado === "propuesto" && x.a === datos.yo ? "Rechazar" : "Cancelar", "cancelar")));
+  };
+  return h("div.caja", {}, !datos.locke.intercambios ? h("p.panel.vacia", {}, "En este locke no se permiten intercambios." + (admin ? " Puedes activarlos en «Añadir jugadores»." : " Los activa el administrador.")) :
+    h("div.caja", {}, h("p", {}, "Cambia un Pokémon con otro jugador, uses lo que uses para jugar. Los dos llegan con su nivel, sus ataques, sus IV y su objeto, y no evolucionan por el cambio. Como en cualquier intercambio, ganan más experiencia y pueden no obedecerte si tienen demasiado nivel para tus medallas."),
+      mio && datos.jugadores.length > 1 && h("div.fila", {}, h("button.principal", { onclick: () => proponer().catch(e => alert(e.message)) }, "Proponer un intercambio"))),
+    l.length > 0 && l.map(carta), datos.locke.intercambios && !l.length && h("p.panel.vacia", {}, "Todavía no hay ningún intercambio."));
+}
+async function proponer() {
+  const otros = datos.jugadores.filter(j => j.id !== datos.yo && j.estado), err = h("p.error", { role: "alert" });
+  if (!otros.length || !datos.jugadores.find(j => j.id === datos.yo)?.estado) throw Error("Los dos tenéis que haber empezado a jugar.");
+  const opciones = async u => {
+    const j = datos.jugadores.find(x => x.id === u), c = await api(`/lockes/${id}/cajas/${u}`), vale = m => !m.huevo && !muerto(u, m.uid);
+    const grupo = (t, l) => l.length > 0 && h("optgroup", { label: t }, l.map(m => h("option", { value: m.uid }, unMon(m))));
+    return [h("option", { value: "" }, "Elige un Pokémon"), ...[grupo("En el PC", c.flatMap(x => x.mons).filter(vale)), grupo("En el equipo", j.estado.equipo.filter(vale))].filter(Boolean)];
+  };
+  const doy = h("select", { required: true }, await opciones(datos.yo)), pido = h("select", { required: true });
+  const con = h("select", { onchange: () => pon() }, otros.map(j => h("option", { value: j.id }, j.nombre)));
+  const pon = async () => { const u = +con.value; pido.disabled = true; try { const o = await opciones(u); if (u === +con.value) { pido.replaceChildren(...o); pido.disabled = false; } } catch (e) { err.textContent = e.message; } };
+  await pon();
+  ficha.replaceChildren(h("form.ficha", { onsubmit: async ev => {
+    ev.preventDefault(); err.textContent = "";
+    const b = ev.target.querySelector("[type=submit]"); b.disabled = true;
+    try { await api(`/lockes/${id}/intercambio`, { con: +con.value, doy: doy.value, pido: pido.value }); ficha.close(); await refrescarYa(); } catch (e) { err.textContent = e.message; b.disabled = false; }
+  } }, h("h2", {}, "Proponer un intercambio"), h("label", {}, "Yo doy", doy), h("label", {}, "A", con), h("label", {}, "Y me da", pido),
+    err, h("div.fila", {}, h("button.principal", { type: "submit" }, "Proponer"), h("button", { type: "button", onclick: () => ficha.close() }, "Cancelar"))));
+  if (!ficha.open) ficha.showModal();
+}
+
 function rutas() {
   const orden = [...new Set(datos.encuentros.map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
   if (!orden.length) return h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno.");
@@ -170,6 +217,8 @@ const FRASE = {
   medalla: d => `gana la Medalla ${T.topes[d.medalla].medalla} contra ${T.topes[d.medalla].lider}. ` + (d.maximo === null ? "No se ha podido comprobar el nivel de su equipo: necesita el lanzador nuevo o jugó por fuera"
     : d.maximo > d.tope ? `Entró con uno de nivel ${d.maximo} y el máximo era ${d.tope}` : `Entró con el equipo a nivel ${d.maximo} como mucho, dentro del máximo (${d.tope})`),
   aviso_nivel: d => `se ha pasado del nivel máximo de ${T.topes[d.medalla].lider} (${d.tope}). Antes del combate llevaba a ${d.mons.map(m => `${m.mote || especie(m.especie)} a nivel ${m.nivel}`).join(", ")}`,
+  intercambio: d => `y ${quien(d.con)} han hecho un intercambio: da a ${unMon(d.da)} y recibe a ${unMon(d.recibe)}`,
+  aviso_clon: d => `vuelve a tener a ${d.mote || especie(d.especie)}, que ya había cambiado con otro jugador. Ha seguido desde una partida de antes del intercambio`,
   aviso_trucos: () => "tiene activados los trucos de melonDS",
 };
 const aclarado = x => datos.historial.some(y => y.tipo === "repetido" && y.datos.aviso === x.id);
@@ -182,7 +231,7 @@ const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.suceso
   h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b", {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && " (aclarado: el primero era un repetido)", " ", aclarar(x))))))
   : h("p.panel.vacia", {}, "Aquí quedará escrito todo lo que pase.");
 
-const PESTANAS = { rutas: ["Rutas", rutas], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], historial: ["Historial", historial] };
+const PESTANAS = { rutas: ["Rutas", rutas], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], intercambios: ["Intercambios", intercambios], historial: ["Historial", historial] };
 
 // --- chat ---
 const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Escribe un mensaje", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" });
@@ -198,6 +247,7 @@ const chat = h("section.panel", {}, h("h2", {}, "Chat"), lista, h("form.fila.esc
 let puestos = null;
 function pintarChat() {
   const clave = datos.mensajes.map(m => m.id).join();
+  alLeer(datos.mensajes.at(-1)?.id || 0);
   if (clave === puestos) return;                     // sin tocar nada si no hay novedades: no se pierde por dónde ibas leyendo
   const abajo = puestos === null || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
   puestos = clave;
@@ -207,12 +257,13 @@ function pintarChat() {
   if (abajo) lista.scrollTop = lista.scrollHeight;
 }
 
+const porContestar = () => datos.intercambios.filter(x => x.a === datos.yo && x.estado === "propuesto").length;
 function pintarLocke() {
   zona.replaceChildren(
     h("div.fila.entre", {}, h("h1", {}, datos.locke.nombre), botones && h("div.fila", {}, botones())),
     ...[!datos.locke.comun && !datos.locke.roms && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
     datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores.")].filter(Boolean),
-    h("div.pestanas", { role: "tablist" }, Object.entries(PESTANAS).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t))),
+    h("div.pestanas", { role: "tablist" }, Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, k === "intercambios" && porContestar() > 0 && h("span.cuenta", { "aria-label": `${porContestar()} por contestar` }, porContestar())))),
     PESTANAS[pestana][1]());
   chat.hidden = false;
   pintarChat();

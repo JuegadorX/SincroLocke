@@ -129,12 +129,18 @@ async function verMiembros() {
   const { ficha, refrescar } = locke, id = locke.datos().locke.id, err = h("p.error", { role: "alert" });
   const { cuentas, libres, comun, publico } = await api(`/lockes/${id}/miembros`);
   const sin = cuentas.filter(u => u.dentro && !u.rom).length;
+  const cambios = !!locke.datos().locke.intercambios;
   ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, "Jugadores del locke"),
     h("label.casilla", {}, h("input", { type: "checkbox", checked: publico, onchange: async ev => {
       const c = ev.target; err.textContent = ""; c.disabled = true;
       try { await api(`/lockes/${id}/publico`, { publico: c.checked }); } catch (e) { c.checked = !c.checked; err.textContent = e.message; }
       c.disabled = false;
     } }), h("span", {}, h("b", {}, "Locke público"), h("br"), h("small", {}, "Quien tenga cuenta puede entrar solo mientras queden ROM. Si sacas a alguien, no podrá volver sin ti."))),
+    h("label.casilla", {}, h("input", { type: "checkbox", checked: cambios, onchange: async ev => {
+      const c = ev.target; err.textContent = ""; c.disabled = true;
+      try { await api(`/lockes/${id}/intercambios`, { intercambios: c.checked }); refrescar(); } catch (e) { c.checked = !c.checked; err.textContent = e.message; }
+      c.disabled = false;
+    } }), h("span", {}, h("b", {}, "Permitir intercambios"), h("br"), h("small", {}, "Los jugadores pueden cambiarse Pokémon desde la pestaña Intercambios."))),
     h("p.suave", {}, "Marca quién juega. Solo ellos podrán ver el locke y enviar su partida."),
     h("div.miembros", {}, cuentas.map(u => h("label.casilla", {}, h("input", { type: "checkbox", checked: !!u.dentro, onchange: async ev => {
       const c = ev.target; err.textContent = ""; c.disabled = true;

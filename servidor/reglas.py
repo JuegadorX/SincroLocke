@@ -57,6 +57,17 @@ def era_repetido(con, locke, aviso, por, lineas):
     return nuevo
 
 
+def _clonados(con, L, U, mons):
+    """Los que ya cambió con otro jugador y vuelve a tener: ha seguido desde una partida de antes del intercambio."""
+    dados = {}
+    for x in con.execute("SELECT id,de,a,doy,pido FROM intercambios WHERE locke=? AND estado='hecho' AND ? IN (de,a) ORDER BY momento,id", (L, U)):
+        sale, entra = (json.loads(x[k]) for k in (("doy", "pido") if x["de"] == U else ("pido", "doy")))
+        dados[sale["uid"]] = dict(sale, trato=x["id"])
+        dados.pop(entra["uid"], None)
+    ya = {(f[0], f[1]) for f in con.execute("SELECT json_extract(datos,'$.trato'),json_extract(datos,'$.uid') FROM historial WHERE locke=? AND usuario=? AND tipo='aviso_clon'", (L, U))} if dados else ()
+    return [dados[u] for u in {m["uid"] for m in mons} if u in dados and (dados[u]["trato"], u) not in ya]
+
+
 def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
     """Aplica un envío de un jugador dentro de una transacción. Devuelve lo nuevo que se ha anotado."""
     nuevo, L, U, ahora = [], locke["id"], usuario, int(time.time())
@@ -152,6 +163,8 @@ def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
             captura(m["uid"])
         con.execute("UPDATE jugadores SET entrenador=?,tiempo=?,estado=? WHERE locke=? AND usuario=?",
                     (e["entrenador"], e["tiempo"], json.dumps(e, ensure_ascii=False), L, U))
+    for m in _clonados(con, L, U, (e["equipo"] if e else []) + [m for c in envio.get("cajas", ()) for m in c["mons"]]):
+        nota("aviso_clon", uid=m["uid"], especie=m["especie"], mote=m["mote"], trato=m["trato"])
     if "cajas" in envio:
         con.execute("UPDATE jugadores SET cajas=? WHERE locke=? AND usuario=?", (json.dumps(envio["cajas"], ensure_ascii=False), L, U))
     con.execute("UPDATE jugadores SET visto=? WHERE locke=? AND usuario=?", (ahora, L, U))

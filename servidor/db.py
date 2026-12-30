@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS sesiones(
 CREATE TABLE IF NOT EXISTS lockes(
   id INTEGER PRIMARY KEY, nombre TEXT NOT NULL, desde_bolas INTEGER NOT NULL DEFAULT 1, creado INTEGER NOT NULL,
   parche TEXT, parche_sha TEXT, base_sha TEXT, final_sha TEXT, final_tam INTEGER, gen INTEGER,
-  publico INTEGER NOT NULL DEFAULT 0);
+  publico INTEGER NOT NULL DEFAULT 0, intercambios INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER,
@@ -28,6 +28,15 @@ CREATE TABLE IF NOT EXISTS roms(              -- lockes con una ROM distinta por
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER REFERENCES usuarios(id),
   parche TEXT NOT NULL, parche_sha TEXT NOT NULL, base_sha TEXT NOT NULL, final_sha TEXT NOT NULL, final_tam INTEGER NOT NULL, gen INTEGER,
   UNIQUE(locke, final_sha), UNIQUE(locke, usuario));
+CREATE TABLE IF NOT EXISTS roms_antes(        -- las que se han cambiado por otra compatible: sus autoguardados siguen valiendo
+  locke INTEGER NOT NULL REFERENCES lockes(id), final_sha TEXT NOT NULL, nueva_sha TEXT NOT NULL,
+  parche TEXT NOT NULL, parche_sha TEXT NOT NULL, final_tam INTEGER NOT NULL, momento INTEGER NOT NULL, PRIMARY KEY(locke, final_sha));
+CREATE TABLE IF NOT EXISTS intercambios(      -- `de` ofrece `doy` y quiere `pido`, que es de `a`
+  id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL REFERENCES lockes(id), de INTEGER NOT NULL REFERENCES usuarios(id), a INTEGER NOT NULL REFERENCES usuarios(id),
+  doy TEXT NOT NULL, pido TEXT NOT NULL, estado TEXT NOT NULL CHECK(estado IN('propuesto','aceptado','hecho','cancelado')), creado INTEGER NOT NULL, momento INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS intercambios_locke ON intercambios(locke, id);
+CREATE TABLE IF NOT EXISTS copias(            -- partidas de justo antes de cada intercambio, por si hubiera que volver
+  intercambio INTEGER NOT NULL REFERENCES intercambios(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), fichero TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS partidas(          -- copia de cada partida, para seguirla en otro dispositivo; `version` crece con cada subida
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK(tipo IN('sav','web','melonds')),
   fichero TEXT NOT NULL, tam INTEGER NOT NULL, version INTEGER NOT NULL, tiempo INTEGER, momento INTEGER NOT NULL,
@@ -87,7 +96,7 @@ class Base:
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
             c.execute("DROP TABLE IF EXISTS invitaciones")
-            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER")):
+            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("lockes", "intercambios", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER")):
                 if col not in [f["name"] for f in c.execute(f"PRAGMA table_info({tabla})")]:
                     c.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
 
@@ -108,11 +117,14 @@ class Base:
         with self.tx() as c:
             sobran += [("parches", f[0]) for f in c.execute(f"SELECT parche FROM lockes WHERE id {en} AND parche IS NOT NULL UNION SELECT parche FROM roms WHERE locke {en}", (*ids, *ids))]
             sobran += [("partidas", f[0]) for f in c.execute(f"SELECT fichero FROM partidas WHERE locke {en}", ids)]
+            sobran += [("parches", f[0]) for f in c.execute(f"SELECT parche FROM roms_antes WHERE locke {en}", ids)]
+            sobran += [("partidas", f[0]) for f in c.execute(f"SELECT fichero FROM copias WHERE intercambio IN (SELECT id FROM intercambios WHERE locke {en})", ids)]
+            c.execute(f"DELETE FROM copias WHERE intercambio IN (SELECT id FROM intercambios WHERE locke {en})", ids)
             # Los disparadores que protegen el historial se quitan y se vuelven a poner dentro de la misma transacción
             guardas = c.execute("SELECT name,sql FROM sqlite_master WHERE type='trigger' AND name LIKE '%no_borra'").fetchall()
             for g in guardas:
                 c.execute(f"DROP TRIGGER {g['name']}")
-            for t in ("mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
+            for t in ("intercambios", "roms_antes", "mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
                 c.execute(f"DELETE FROM {t} WHERE locke {en}", ids)
             c.execute(f"INSERT INTO borrados SELECT id FROM lockes WHERE id {en}", ids)
             c.execute(f"DELETE FROM lockes WHERE id {en}", ids)
