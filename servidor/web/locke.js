@@ -330,7 +330,7 @@ const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.suceso
 
 const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: soloDia, refrescar: refrescarYa, chapa: (u, n) => h("span.chapa" + color(u), {}, n),
   showdown: (j, equipo) => verShowdown({ ...j, gen: datos.jugadores.find(x => x.id === j.id)?.gen ?? null }, equipo).catch(x => alert(x.message)) }, datos);
-const PESTANAS = { rutas: ["Rutas", rutas], torneos: ["Torneos", torneos], niveles: ["Niveles máximos", niveles], cementerio: ["Cementerio", cementerio], cajas: ["Cajas", cajas], intercambios: ["Intercambios", intercambios], historial: ["Historial", historial] };
+const PESTANAS = { rutas: ["Rutas", rutas], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
 
 // --- chat ---
 const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Escribe un mensaje", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" });
