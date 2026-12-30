@@ -3,8 +3,8 @@ import { leer, poner } from "./almacen.js";
 import { pedir, SinRed } from "./red.js";
 
 export class Envio {
-  constructor({ id, clave, token, avisa, corta, alChat = () => {} }) {
-    Object.assign(this, { alChat, kChat: "chat/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
+  constructor({ id, clave, token, avisa, corta, alChat = () => {}, alDecir = () => {} }) {
+    Object.assign(this, { alChat, alDecir, kChat: "chat/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
     this.mandado = { fijo: null, cajas: null, t: -Infinity };
     this.despierta = () => {};
   }
@@ -22,9 +22,11 @@ export class Envio {
   lee(id) { this.leido = Math.max(id, this.leido || 0); this.alChat(0); poner(this.kChat, this.leido).catch(() => {}); }
 
   apunta(estado, sucesos, cajas) {
+    const otro = this.estado?.mapa !== estado.mapa;
     this.estado = estado;
     if (cajas) this.cajas = cajas;
-    if (sucesos.length) { this.cola.push(...sucesos); this.guardar(); this.despierta(); }
+    if (sucesos.length) { this.cola.push(...sucesos); this.guardar(); }
+    if (sucesos.length || otro) this.despierta();       // al cambiar de sitio también: hay que saber si falta el Pokémon de esa ruta
   }
 
   /** Un envío. `urgente`: la app se va a segundo plano, así que tiene que ser pequeño y sobrevivir a la página. */
@@ -38,6 +40,7 @@ export class Envio {
     else this.alChat(r.nuevos || 0);
     this.mandado = { fijo: fijo(estado), cajas: datos.cajas || this.mandado.cajas, t: performance.now() };
     this.seguido = true;
+    if (!urgente) this.alDecir(r);
     const enviados = new Set(sucesos);
     this.cola = this.cola.filter(s => !enviados.has(s));
     if (sucesos.length) await this.guardar();

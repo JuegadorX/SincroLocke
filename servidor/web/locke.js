@@ -342,6 +342,7 @@ const FRASE = {
   encuentro: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}${d.tenia ? `. Está repetido (ya tenía a ${especie(d.tenia)}), así que puede pasar al siguiente` : ""}`,
   repetido: d => `se ha saltado a ${especie(d.especie)} en ${lugar(d.lugar)} porque ya tenía a ${especie(d.tenia)}` + (d.cual ? ` y ha capturado al siguiente, ${especie(d.cual)}. Es válido: lo confirma ${d.por}` : ". Cuenta el siguiente"),
   captura: d => `captura a ${especie(d.especie)} en ${lugar(d.lugar)}`,
+  regalo: d => `recibe ${d.objeto === 397 ? "la MT70, que enseña Destello" : "el Repartir Exp"}`,
   muerte: d => `pierde a ${d.mote || especie(d.especie)} (${especie(d.especie)}, nivel ${d.nivel}) en ${lugar(d.lugar)}${d.rival ? ` contra ${especie(d.rival)}` : ""}`,
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
   anulado: d => `tenía anotad${d.que === "muerte" ? "a una muerte" : "o un encuentro"} (${especie(d.especie)}, ${lugar(d.lugar)}) que ${d.por} ha anulado: ${d.motivo}`,

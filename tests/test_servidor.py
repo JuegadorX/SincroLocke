@@ -718,3 +718,48 @@ def test_directo_empieza_en_cuanto_alguien_mira_y_con_tope(m, monkeypatch):
             await juega.put(R, content=foto(b"hola"), headers={"Content-Type": "image/jpeg"})
             assert (await imagen).content[5:] == foto(b"hola") and time.monotonic() - t < 2
     asyncio.run(todo())
+
+
+# --- avisos mientras se juega y objetos para todos ---
+
+def test_recuerda_la_ruta_que_falta(m):
+    di = lambda **k: m.manda(envio(**k)).json()
+    lugar = 177
+    assert "falta" not in di(bolas=0)                                        # todavía no cuenta nada
+    assert di()["falta"] == dict(hierba=True, repetido=None) and di()["lugar"] == lugar
+    assert di(mapa=60)["falta"]["hierba"] is False                           # Pueblo Primavera: solo en el agua, la app mira si tiene caña
+    assert "falta" not in di(mapa=61)                                        # dentro de casa
+    r = di(sucesos=[salvaje("0000000a")], en_combate=True)
+    assert r["encuentro"] == dict(uid="0000000a", especie=163, lugar=lugar, tenia=None) and "falta" not in r
+    assert "encuentro" not in di(sucesos=[salvaje("0000000b")], en_combate=True)      # el segundo ya no cuenta
+    assert "falta" not in di()                                               # se le escapó: allí ya no hay nada que recordar
+
+
+def test_avisa_de_que_es_repetido_y_de_que_cuenta_el_siguiente(m):
+    di = lambda **k: m.manda(envio(equipo=[mon(), mon("0000000c", especie=164)], **k)).json()
+    di()
+    assert di(sucesos=[salvaje("0000000a")], en_combate=True)["encuentro"]["tenia"] == 164         # Hoothoot, y ya tenía a Noctowl
+    assert di()["falta"] == dict(hierba=True, repetido=164)
+    otro = dict(salvaje("0000000d"), mon=mon("0000000d", especie=161))
+    assert di(sucesos=[otro], en_combate=True)["encuentro"] == dict(uid="0000000d", especie=161, lugar=177, tenia=None)
+    assert "falta" not in di()
+    assert m.manda(dict(seguido=True, trucos=False, sucesos=[])).json() == {}                       # sin estado no hay nada que decir
+
+
+def test_objetos_para_todos(m):
+    def di(t, *dados, cajas=(), **k):
+        d = envio(t, sucesos=[dict(tipo="regalo", mapa=33, objeto=o, tiempo=x) for o, x in dados], **k)
+        return m.manda(dict(d, cajas=[dict(nombre="CAJA 1", mons=list(cajas))])).json()["dar"]
+    assert m.manda(envio(90)).json()["dar"] == []                            # aún no se sabe qué hay en el PC
+    assert di(100) == [216, 397]
+    assert di(110, (216, 105), (397, 105)) == [] == di(111, (216, 105), (397, 105))      # repetir el envío no lo duplica
+    assert m.tipos().count("regalo") == 2
+    assert di(103) == [216, 397] and di(120, (216, 118), (397, 118)) == []   # ha vuelto a antes de recibirlos
+    sabe = mon("0000000c", movs=[148], ps=0)
+    assert di(130, equipo=[mon(), dict(sabe, ps=20)]) == []
+    assert di(140, equipo=[mon(), sabe]) == [397]                            # ha muerto el que sabía Destello
+    assert di(150, (397, 145), cajas=[sabe]) == [] and di(160, cajas=[sabe]) == []       # una por cada muerto, no una cada vez que la gasta
+    assert di(170, entrenador=8) == [216, 397]                               # partida nueva
+    assert di(180, entrenador=8, equipo=[mon(objeto=216)]) == [397]          # ya lleva uno
+    for malo in (dict(objeto=1), dict(objeto=True), dict(tiempo=-1), dict(otro=1)):
+        assert m.manda(envio(190, sucesos=[dict(dict(tipo="regalo", mapa=33, objeto=216, tiempo=1), **malo)])).status_code == 400

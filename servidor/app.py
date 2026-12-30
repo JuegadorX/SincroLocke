@@ -14,13 +14,13 @@ from . import aprende as saber, torneo as cuadro, tratos, validar as v
 from .db import Base
 from .fuerza import estadisticas, sot, vivos
 from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
-from .reglas import anotar, aplicar, era_repetido
+from .reglas import anotar, aplicar, era_repetido, recordar
 from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
 
 log = logging.getLogger("sincrolocke")
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
-MAPAS, LINEAS, TOPES = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas", "topes"))
+MAPAS, LINEAS, TOPES, SALVAJES = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas", "topes", "salvajes"))
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
 MAX_PARCHE = 128 * 2**20
@@ -653,15 +653,16 @@ def crear_app(carpeta, hosts=()):
             with db.tx() as c:
                 if turno:
                     es_su_turno(c, l["id"], u["id"], turno)
-                return aplicar(c, l, u["id"], d, MAPAS, LINEAS, TOPES)
-        nuevos = await run_in_threadpool(guardar)
+                nuevos = aplicar(c, l, u["id"], d, MAPAS, LINEAS, TOPES)
+                return nuevos, recordar(c, l, u["id"], d, MAPAS, SALVAJES)
+        nuevos, dice = await run_in_threadpool(guardar)
         if nuevos or "estado" in d or "cajas" in d:
             avisar(l["id"], nuevos)
         # La app dice hasta qué mensaje ha leído y se le contesta cuántos hay nuevos de los demás
         leido = req.query_params.get("leido", "")
         if not (leido.isascii() and leido.isdigit() and len(leido) < 16):
-            return JSONResponse({})
-        return JSONResponse(db.uno("SELECT (SELECT COALESCE(max(id),0) FROM mensajes WHERE locke=?1) ultimo,(SELECT count(*) FROM mensajes WHERE locke=?1 AND id>?2 AND usuario<>?3) nuevos", l["id"], int(leido), u["id"]))
+            return JSONResponse(dice)
+        return JSONResponse(dict(dice, **db.uno("SELECT (SELECT COALESCE(max(id),0) FROM mensajes WHERE locke=?1) ultimo,(SELECT count(*) FROM mensajes WHERE locke=?1 AND id>?2 AND usuario<>?3) nuevos", l["id"], int(leido), u["id"])))
 
     # Las partidas son privadas: cada uno solo llega a la suya. El servidor no las abre, solo las guarda.
     def jugador(req):

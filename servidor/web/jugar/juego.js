@@ -5,6 +5,7 @@ import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
+import { anda, devolverDestello, meter, pesca, sitio, tiene } from "./regalos.js";
 import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
@@ -13,13 +14,13 @@ const VERSION = 1;                                    // súbela si cambia el em
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat }) {
-    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat, recuerda }) {
+    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar, recuerda, dar: [] });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
-    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, corta: cortar });
+    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, alDecir: r => this.oye(r), corta: cortar });
     this.emision = new Emision(this, { id: locke.id, token, alMirar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
     try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
@@ -265,6 +266,34 @@ export class Juego {
     return Int16Array.from(r);
   }
 
+  /** Lo que contesta el servidor a cada envío: si falta el Pokémon de esta ruta, si el que ha salido es el que cuenta y qué objetos hay que dar. */
+  oye(r) {
+    const { estado } = this.envio;
+    this.dar = r.dar || [];
+    if (r.lugar && r.lugar !== this.lugar) { this.lugar = r.lugar; this.recordado = false; }
+    if (r.encuentro) {
+      this.recordado = !r.encuentro.tenia;            // tras saltarse un repetido se recuerda que aún falta el de la ruta
+      this.recuerda(r.encuentro.tenia ? "repetido" : "primero", r.encuentro);
+    }
+    else if (r.falta && !this.recordado && !estado.en_combate && this.partida && (r.falta.hierba || pesca(this.partida))) {
+      this.recordado = true;
+      this.recuerda("ruta", { lugar: r.lugar, ...r.falta });
+    }
+  }
+
+  /** Pone en la mochila lo que diga el servidor, solo mientras el jugador da un paso. */
+  regalar(estado, sucesos) {
+    if (!this.dar.length || estado.en_combate) { this.sitio = null; return; }
+    const antes = this.sitio;
+    this.sitio = sitio(this.partida);
+    if (!anda(antes, this.sitio)) return;
+    const puestos = this.dar.filter(x => !tiene(this.partida, x) && meter(this.partida, x));
+    this.dar = [];
+    if (!puestos.length) return;
+    sucesos.push(...puestos.map(objeto => ({ tipo: "regalo", mapa: estado.mapa, objeto, tiempo: estado.tiempo })));
+    this.recuerda("regalo", { objetos: puestos });
+  }
+
   vigilar() {
     const ram = () => new Uint8Array(this.M.HEAPU8.buffer, this.M._memoria_ram(), TAM);
     try {
@@ -273,11 +302,13 @@ export class Juego {
         this.partida = null;
         this.partida = new Partida(ram, this.curva);
         this.vigilante = new Vigilante(this.partida, this.memoria);
-        this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
+        this.sitio = null; this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
       }
       const [estado, sucesos] = this.vigilante.mirar();
+      devolverDestello(this.partida);
       if (!estado) return;
       this.tiempo = estado.tiempo;
+      this.regalar(estado, sucesos);
       let cajas = null;
       if (this.n - this.tCajas > 120) { cajas = this.partida.cajas(); this.tCajas = this.n; }
       this.envio.apunta(estado, sucesos, cajas);

@@ -229,6 +229,22 @@ function jugar(l, clave) {
     else if (tipo === "bien") aviso.hidden = true;
     texto = t;
   };
+  /** Lo que no se le puede pasar al jugador: sale encima del juego, sin pararlo. */
+  const nota = h("div.recuerdo", { role: "status", hidden: true, onclick: () => quita() });
+  let relojNota = 0, regalo = null;                    // si otro aviso tapa al del regalo, vuelve a salir después
+  const quita = () => { clearTimeout(relojNota); nota.hidden = true; if (nota.classList.contains("regalo")) regalo = null; else if (regalo) recuerda("regalo", regalo); };
+  const recuerda = (tipo, d) => {
+    if (!T) return;
+    const lugar = T.lugares[d.lugar], es = n => T.especies[n], [titulo, texto] = {
+      ruta: () => [`${lugar}: te falta el Pokémon`, (d.repetido ? "El que te salió era repetido, así que cuenta el siguiente." : "El primero que salga es el que cuenta.") + (d.hierba ? "" : " Aquí solo salen en el agua.")],
+      primero: () => [`${es(d.especie)} es el que cuenta`, `Es el primero de ${lugar}. ¡A por él!`],
+      repetido: () => [`${es(d.especie)} está repetido`, `Ya tenías a ${es(d.tenia)}. Puedes saltártelo: contará el siguiente de ${lugar}.`],
+      regalo: () => ["Tienes un regalo en la mochila", d.objetos.map(o => o === 397 ? "La MT70, que enseña Destello." : "El Repartir Exp.").join(" ")],
+    }[tipo]();
+    nota.className = "recuerdo " + tipo; nota.replaceChildren(h("b", {}, titulo), h("span", {}, texto)); nota.hidden = false;
+    if (tipo === "regalo") regalo = d;
+    clearTimeout(relojNota); relojNota = setTimeout(quita, 9000);
+  };
   const volver = () => { partida = null; alLocke(l.id); };
   const dejar = async () => { j.parar(); capa.replaceChildren(h("section.panel", {}, h("p", { role: "status" }, "Guardando y enviando…"))); capa.hidden = false; await j.salir(); volver(); };
   const pausa = titulo => {
@@ -259,14 +275,15 @@ function jugar(l, clave) {
   };
   const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: volver }, "Volver"))); capa.hidden = false; };
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat });
-  const consola = h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa);
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat, recuerda });
+  const consola = h("div.consola", {}, h("div.pantallas", {}, pantallas, nota), aviso, zona, capa);
   const despeja = () => { consola.classList.toggle("despejada", ajustes.ocultos); j.mandos.configurar(); };
   vista.replaceChildren(consola);
   document.body.classList.add("jugando");
   despeja();                                           // ahora que ya están en la página se pueden colocar
   const abrir = async () => {
     const e = capa.querySelector("p");
+    fetch("/tablas.json").then(r => r.json()).then(t => T ??= t, () => {});
     try { await j.abrir(t => e.textContent = t); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
     catch (x) {
       console.error(x);

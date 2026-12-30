@@ -190,6 +190,27 @@ def test_vigilante():
     assert node(VIGILA, "lector.js")
 
 
+REGALA = """
+import assert from "node:assert/strict"; const r = await import(process.argv[1]);
+const ram = new Uint8Array(1 << 16), v = new DataView(ram.buffer), p = { b: { 3: 0x100, 5: 0x40 }, v, p: new Int32Array(ram.buffer) };
+const mira = (i, n) => Array.from({ length: n }, (_, k) => [v.getUint16(0x100 + 4 * (i + k), true), v.getUint16(0x102 + 4 * (i + k), true)]);
+assert(!r.devolverDestello(p)); p.mts = undefined;                                          // sin tabla no se toca nada
+const T = 0x2000; [15, 19, 57, 70, 250, 249, 127, 431].forEach((m, i) => v.setUint16(T + 184 + 2 * i, m, true)); v.setUint16(T + 138, 84, true); v.setUint16(T + 136, 7, true); v.setUint16(T + 140, 9, true);
+assert(r.devolverDestello(p)); assert.deepEqual([136, 138, 140].map(x => v.getUint16(T + x, true)), [7, 148, 9]);
+const pon = (i, id, n) => { v.setUint16(0x100 + 4 * i, id, true); v.setUint16(0x102 + 4 * i, n, true); };
+pon(0, 17, 3); pon(215, 330, 2); pon(216, 410, 1); pon(217, 420, 1);
+assert(!r.tiene(p, 216) && !r.tiene(p, 397) && !r.pesca(p)); assert(r.meter(p, 216) && r.meter(p, 397)); assert(r.tiene(p, 216) && r.tiene(p, 397));
+assert.deepEqual(mira(0, 3), [[17, 3], [216, 1], [0, 0]]); assert.deepEqual(mira(215, 5), [[330, 2], [397, 1], [410, 1], [420, 1], [0, 0]]);
+pon(165, 445, 1); assert(r.pesca(p)); for (let i = 0; i < 165; i++) pon(i, 20 + i, 1); assert(!r.meter(p, 216)); assert.deepEqual(mira(165, 1), [[445, 1]]);      // lleno: no pisa el bolsillo de al lado
+assert(r.anda([1, 5, 5], [1, 6, 5]) && !r.anda([1, 5, 5], [1, 5, 5]) && !r.anda([1, 5, 5], [2, 6, 5]) && !r.anda([1, 5, 5], [1, 9, 5]) && !r.anda(null, [1, 5, 5]));
+console.log("true");
+"""
+
+
+def test_regalos_en_la_mochila():
+    assert node(REGALA, "regalos.js")
+
+
 def test_con_que_partida_se_empieza():
     l = lambda hay=True, base=0, sucio=False: dict(hay=hay, base=base, sucio=sucio)
     r = lambda version=0, **p: dict(version=version, partidas={k: dict(version=x) for k, x in p.items()})

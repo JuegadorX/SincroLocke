@@ -211,8 +211,9 @@ def test_cuenta_los_mensajes_nuevos_de_los_demas(t):
     dice = lambda q, n: q.post(C, json=dict(texto=n)).status_code == 200
     assert dice(t.eva, "uno") and dice(t.ana, "mío") and dice(t.eva, "dos")
     r = lambda leido, tiempo: t.lanz.post(D + leido, json=envio(tiempo=tiempo)).json()
-    assert r("0", 101) == dict(ultimo=3, nuevos=2) and r("1", 102)["nuevos"] == 1 and r("3", 103)["nuevos"] == 0
-    assert [r(x, 104) for x in ("", "-1", "x", "9" * 30, "²")] == [{}] * 5 and t.manda(envio(tiempo=105)).json() == {}
+    solo = lambda x: {k: x[k] for k in ("ultimo", "nuevos") if k in x}
+    assert solo(r("0", 101)) == dict(ultimo=3, nuevos=2) and r("1", 102)["nuevos"] == 1 and r("3", 103)["nuevos"] == 0
+    assert [solo(r(x, 104)) for x in ("", "-1", "x", "9" * 30, "²")] == [{}] * 5 and "nuevos" not in t.manda(envio(tiempo=105)).json()
 
 
 # --- otra ROM compatible ---

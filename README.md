@@ -27,6 +27,21 @@ Entra en la web del grupo, pulsa **Crear cuenta** y, si hay un locke público, d
 
 La página del locke es la misma en la web, en la app y en el menú de pausa ☰ (**Ver el locke y el chat**): jugadores, rutas, niveles, cementerio, cajas, historial y chat.
 
+### Avisos mientras juegas
+
+Encima del juego, sin pararlo, sale un aviso:
+
+- al entrar en una ruta con Pokémon salvajes de la que aún no tienes el tuyo. Si allí solo salen en el agua, avisa cuando tengas una caña o la MO de Surf;
+- en el primer combate de la ruta: si ese es el que cuenta, o si es repetido (ya tenías uno de su línea evolutiva) y puedes saltártelo.
+
+Lo decide el servidor con las mismas reglas del historial, así que sin conexión no salen.
+
+### Repartir Exp y Destello para todos
+
+Al dar unos pasos, cada jugador recibe en la mochila un **Repartir Exp** y la **MT70**. Las ROM randomizadas cambian lo que enseñan las MT y Destello se pierde, así que la app hace que la MT70 vuelva a enseñarlo. Su descripción en la mochila sigue siendo la del movimiento que le tocó.
+
+No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del emulador (`servidor/web/jugar/regalos.js`), y los objetos quedan en la partida cuando el jugador guarda. Se dan una vez. Si vuelve a un punto anterior, los recibe de nuevo, y si muere un Pokémon que sabía Destello, recibe otra MT70. Queda anotado en el historial.
+
 ### Ver la pantalla de otro en directo
 
 Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando esa persona está jugando. Puedes abrir hasta cuatro a la vez y poner cualquiera a pantalla completa. Van las dos pantallas, sin sonido, a unas 5 imágenes por segundo o menos según la conexión y el dispositivo. Cualquiera del locke puede mirar sin pedir permiso, y quien juega ve cuántos le miran junto al botón ☰.
