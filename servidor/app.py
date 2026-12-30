@@ -504,7 +504,8 @@ def crear_app(carpeta, hosts=()):
                 saber.guardar(c, d)
             return JSONResponse({})
         l, p = el_locke(req, mira(req)), req.path_params
-        f = db.uno("SELECT datos FROM aprende WHERE final_sha=COALESCE(?,(SELECT final_sha FROM roms WHERE locke=? AND usuario=?))", l["final_sha"], l["id"], p["usuario"])
+        rom = l if l["final_sha"] else db.uno("SELECT final_sha,gen FROM roms WHERE locke=? AND usuario=?", l["id"], p["usuario"])
+        f = rom and db.uno("SELECT datos FROM aprende WHERE final_sha=?", rom["final_sha"])
         d = f and json.loads(f["datos"])
         if "uid" not in p:
             return JSONResponse(dict(ataques=d["ataques"], habilidades=d["habilidades"]) if d else dict(ataques=[], habilidades=[]))
@@ -513,7 +514,11 @@ def crear_app(carpeta, hosts=()):
         m = next((m for m in [*equipo, *(m for c in cajas for m in c["mons"])] if m["uid"] == p["uid"] and not m["huevo"]), None)
         if not m:                                       # el nivel lo pone el servidor: con uno inventado se verían los que faltan
             raise HTTPException(404, "Ese Pokémon ya no está ahí")
-        return JSONResponse(saber.familia(d, m["especie"], m["forma"], m["nivel"]) if d else [])
+        # Con las estadísticas base al azar (gen 0) no se sabe cuánto tiene: mejor no decir nada que decirlo mal.
+        e = estadisticas(m, rom["gen"]) if rom and rom["gen"] else None
+        if e and "ps_max" in m:                         # los del equipo traen los suyos del juego
+            e[0] = m["ps_max"]
+        return JSONResponse(dict(familia=saber.familia(d, m["especie"], m["forma"], m["nivel"]) if d else [], estadisticas=e))
 
     async def miembros(req):
         """El administrador decide, entre todas las cuentas, quién está en el locke. Sacar a alguien no borra lo que ya hizo."""

@@ -79,9 +79,15 @@ function saber(u) {
 const chapaTipo = a => h("span.tipo.t" + a[0], {}, TIPOS[a[0]]);
 /** Tipo, categoría, números y qué hace, con los datos de su ROM. */
 const explica = ([, cat, pot, pre, pp, prob, texto]) => [h("p.datos", {}, [["Físico", "Especial", "De estado"][cat], cat < 2 && (pot > 1 ? `Potencia ${pot}` : "Potencia variable"), pre ? `Precisión ${pre}` : cat < 2 && "No falla", `${pp} PP`, prob > 0 && prob < 100 && `Efecto ${prob} %`].filter(Boolean).map(x => x.replaceAll(" ", "\u00a0")).join(" · ")), h("p", {}, texto)];
+/** Lo que sabe el servidor de ese Pokémon: su familia y cuánto tiene en cada estadística. */
+function pideMon(u, m) {
+  const k = [id, u, m.uid, m.especie, m.forma, m.nivel, m.evs].join("/");
+  if (!familias.has(k)) familias.set(k, api(`/lockes/${id}/aprende/${u}/${m.uid}`).then(r => { if (!r.familia.length) familias.delete(k); return r; }, e => { familias.delete(k); throw e; }));
+  return familias.get(k);
+}
 /** Sus movimientos por nivel, en qué evoluciona y los movimientos de cada evolución, según la ROM de ese jugador. */
 function aprende(u, m) {
-  const hueco = h("section.aprende", {}, h("p.suave", {}, "Cargando movimientos y evoluciones…")), clave = [id, u, m.uid, m.especie, m.forma, m.nivel].join("/");
+  const hueco = h("section.aprende", {}, h("p.suave", {}, "Cargando movimientos y evoluciones…"));
   const pinta = (l, s) => {
     if (!l.length) return hueco.replaceChildren(h("p.suave", {}, "Todavía no se sabe qué aprende: faltan los movimientos de su ROM." + (admin ? " Se añaden con herramientas/aprende.mjs." : "")));
     const nombre = new Map(l.map(x => [x.especie, x])), como = x => l.flatMap(y => y.evos.filter(e => e[2] === x).map(e => (y.especie === m.especie ? "" : `Desde ${especie(y.especie)}, `) + (EVOLUCIONA[e[0]]?.(e[1]) || "de otra forma")));
@@ -96,7 +102,7 @@ function aprende(u, m) {
     hueco.replaceChildren(h("h3", {}, l.length > 1 ? "Movimientos y evoluciones" : "Movimientos por nivel"), h("p.suave", {}, "Pulsa un movimiento para ver qué hace. Los que le quedan por aprender son un misterio."), ...(l.length > 1 ? [fila] : []), lista, ...(l.length > 1 ? [] : [h("p.suave", {}, "No evoluciona.")]));
     ver(m.especie);
   };
-  Promise.all([familias.get(clave) || api(`/lockes/${id}/aprende/${u}/${m.uid}`), saber(u)]).then(([l, s]) => { if (l.length) familias.set(clave, l); pinta(s.ataques.length ? l : [], s); }).catch(e => hueco.replaceChildren(h("p.error", {}, e.message)));
+  Promise.all([pideMon(u, m), saber(u)]).then(([r, s]) => pinta(s.ataques.length ? r.familia : [], s)).catch(e => hueco.replaceChildren(h("p.error", {}, e.message)));
   return hueco;
 }
 const corto = (l, x) => { const [e, d] = l.flatMap(y => y.evos).find(y => y[2] === x); return [4, 8, 9, 10, 11, 12, 13, 14, 22, 23].includes(e) ? `Nivel ${d}` : [7, 16, 17].includes(e) ? conObjeto(d) : e < 4 ? "Amistad" : e < 7 ? "Intercambio" : e > 23 ? "No se puede" : "Especial"; };
@@ -117,6 +123,8 @@ function verFicha(u, m) {
   const f = muerto(u, m.uid), d = (t, x) => [h("dt", {}, t), h("dd", {}, x)];
   const est = ["PS", "Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."];
   const barra = x => { const i = h("i", {}); i.style.width = x / 31 * 100 + "%"; return h("span.vida" + (x < 11 ? ".poca" : x < 21 ? ".media" : ""), { "aria-hidden": "true" }, i); };
+  const tiene = est.map(() => h("td", {}, h("b", {}, "—")));
+  if (!m.huevo) pideMon(u, m).then(r => r.estadisticas?.forEach((x, i) => tiene[i].replaceChildren(h("b", {}, x))), () => {});
   const habil = h("small", {}), movs = h("ul.movs", { "aria-label": "Movimientos" }, m.movs.map(x => h("li", {}, h("b", {}, T.movimientos[x] || "—"))));
   saber(u).then(s => {
     habil.textContent = s.habilidades[m.habilidad] || "";
@@ -129,8 +137,8 @@ function verFicha(u, m) {
     h("dl", {}, m.ps_max !== undefined && d("PS", `${m.ps} de ${m.ps_max}`), d("Naturaleza", [T.naturalezas[m.naturaleza], h("small", {}, queNaturaleza(m.naturaleza))]), d("Habilidad", [T.habilidades[m.habilidad] || "—", habil]),
       d("Objeto", m.objeto ? T.objetos[m.objeto] || "—" : "Ninguno"),       d("Conseguido en", `${lugar(m.lugar)}${m.nivel_captura ? `, a nivel ${m.nivel_captura}` : ""}`)),
     movs,
-    h("table.num.ivs", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", { colSpan: 2 }, "IV"), h("th", {}, "EV"))),
-      h("tbody", {}, est.map((n, i) => h("tr", {}, h("th", { scope: "row" }, n), h("td", {}, m.ivs[i]), h("td", {}, barra(m.ivs[i])), h("td", {}, m.evs[i]))))),
+    h("table.num.ivs", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", {}, "Tiene"), h("th", { colSpan: 2 }, "IV"), h("th", {}, "EV"))),
+      h("tbody", {}, est.map((n, i) => h("tr", {}, h("th", { scope: "row" }, n), tiene[i], h("td", {}, m.ivs[i]), h("td", {}, barra(m.ivs[i])), h("td", {}, m.evs[i]))))),
     !m.huevo && aprende(u, m),
     h("button", { onclick: () => ficha.close() }, "Cerrar")));
   ficha.showModal();

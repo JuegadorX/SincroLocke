@@ -4,6 +4,7 @@ import io, json, sys
 import pytest
 
 from servidor import aprende, gestion
+from servidor.fuerza import estadisticas
 from test_servidor import m, mon  # noqa: F401
 
 SHA, OTRA = "a" * 64, "b" * 64
@@ -42,19 +43,26 @@ def test_cada_uno_la_de_su_rom(m):
             c.execute("DELETE FROM jugadores WHERE locke=? AND usuario=?", (m.id, u))
             c.execute("INSERT INTO jugadores(locke,usuario,estado,cajas) VALUES(?,?,?,?)", (m.id, u, json.dumps(dict(equipo=equipo)), json.dumps([dict(nombre="CAJA 1", mons=[mon("0000000c", especie=93, nivel=30)])])))
     ruta = f"/api/lockes/{m.id}/aprende"
-    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000a").json() == []
+    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000a").json()["familia"] == []
     assert m.ana.get(f"{ruta}/{m.ana_id}").json() == dict(ataques=[], habilidades=[])
     assert m.ana.post(ruta, json=ficha()).status_code == 403
     assert m.jefe.post(ruta, json=ficha("c" * 64)).status_code == 404
     otra = ficha(OTRA)
     otra["movs"][92] = [[9, 9]]
     assert m.jefe.post(ruta, json=ficha()).status_code == 200 and m.jefe.post(ruta, json=otra).status_code == 200
-    mia = m.ana.get(f"{ruta}/{m.ana_id}/0000000a").json()
+    mia = m.ana.get(f"{ruta}/{m.ana_id}/0000000a").json()["familia"]
     assert [x["movs"] for x in mia] == [[[1, 95], [5, 122]], [[1, 1], [25, 0]], [[1, 3]]]      # el de nivel 25 no se dice
-    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000c").json()[0]["movs"] == [[1, 1], [25, 2]]       # en la caja, a nivel 30
-    assert m.ana.get(f"{ruta}/1/0000000a").json()[0]["movs"] == [[9, 0]]
-    assert m.lanz.get(f"{ruta}/{m.ana_id}/0000000a").json() == mia
+    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000c").json()["familia"][0]["movs"] == [[1, 1], [25, 2]]       # en la caja, a nivel 30
+    assert m.ana.get(f"{ruta}/1/0000000a").json()["familia"][0]["movs"] == [[9, 0]]
+    assert m.lanz.get(f"{ruta}/{m.ana_id}/0000000a").json()["familia"] == mia
     assert m.ana.get(f"{ruta}/{m.ana_id}/0000000b").status_code == 404 and m.ana.get(f"{ruta}/{m.ana_id}/0000000d").status_code == 404
+    with m.db.tx() as c:
+        c.execute("UPDATE roms SET gen=9 WHERE usuario=?", (m.ana_id,))
+        c.execute("UPDATE roms SET gen=0 WHERE usuario=1")                  # estadísticas base al azar: no se inventan
+    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000a").json()["estadisticas"] == [20, 8, 8, 13, 13, 8]      # 20 PS: los que dice el juego
+    assert estadisticas(mon(especie=92), 9) == [18, 8, 8, 13, 13, 8]
+    assert m.ana.get(f"{ruta}/{m.ana_id}/0000000d").status_code == 404
+    assert m.ana.get(f"{ruta}/1/0000000a").json()["estadisticas"] is None
     s = m.ana.get(f"{ruta}/1").json()
     assert s["ataques"][85] == [13, 1, 90, 100, 15, 10, "Puede paralizar."] and len(s["habilidades"]) == 124
     assert m.nuevo().get(f"{ruta}/1/0000000a").status_code == 401 and m.nuevo().get(f"{ruta}/1").status_code == 401
