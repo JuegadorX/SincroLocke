@@ -558,6 +558,12 @@ def test_aclarar_un_aviso_antiguo(m):
     assert aclara(a).status_code == 409 and len(rutas(m)[1]) == 1
 
 
+def test_novedades(m):
+    x = m.nuevo().get("/novedades.json").json()
+    numeros = [tuple(map(int, v["version"].split("."))) for v in x]
+    assert numeros == sorted(set(numeros), reverse=True) and all(v["titulo"] and v["cambios"] and time.strptime(v["fecha"], "%Y-%m-%d") for v in x)
+
+
 def test_dar_un_aviso_por_revisado(m):
     revisa = lambda i, quien=None, motivo="Fue sin querer": (quien or m.jefe).post(f"/api/lockes/{m.id}/revisar", json=dict(aviso=i, motivo=motivo)).status_code
     muere, usa = dict(tipo="muerte", mapa=33, mon=mon(), rival=16), dict(tipo="activo", mapa=33, uid="00000001")

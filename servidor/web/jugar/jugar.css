@@ -1,17 +1,17 @@
 /* Se suma a /estilo.css. La app va siempre en oscuro: la barra del iPhone queda encima. */
-:root { color-scheme: dark; --papel: #171926; --hoja: #20233a; --tinta: #f0ead9; --suave: #a5a5b8; --linea: #3a3e5a; --oro: #f0b93e; --oro-fondo: #4a3a12;
-  --bien: #58c07a; --regular: #e2ab3a; --mal: #f0837a; --mal-fondo: #4b2329;
-  --ar: env(safe-area-inset-top, 0px); --ab: env(safe-area-inset-bottom, 0px); --iz: env(safe-area-inset-left, 0px); --de: env(safe-area-inset-right, 0px); }
-html { background: var(--papel); -webkit-text-size-adjust: 100%; }
+:root { --ar: env(safe-area-inset-top, 0px); --ab: env(safe-area-inset-bottom, 0px); --iz: env(safe-area-inset-left, 0px); --de: env(safe-area-inset-right, 0px); }
+html { -webkit-text-size-adjust: 100%; }
 main { max-width: 34rem; padding: calc(var(--ar) + 1rem) calc(var(--de) + 1rem) calc(var(--ab) + 2rem) calc(var(--iz) + 1rem); gap: 1.1rem; }
 header { padding: 0; border: 0; background: none; }
+.partida { padding-top: 0; overflow: hidden; }
+.partida > h2 { margin: 0 -1.1rem .2rem; padding: 3.6rem 1.1rem .7rem; font-size: 1.7rem; color: #fff; text-shadow: 0 2px 0 rgb(10 11 30 / .6); background: linear-gradient(rgb(150 40 110 / .15) 20%, rgb(38 18 92 / .88)), #14162a url(/fondo.png) center 62% / cover; image-rendering: pixelated; }
 button { min-height: 44px; touch-action: manipulation; }
-button.principal { background: var(--oro); border-color: var(--oro); color: #23263a; }
 button.grande { min-height: 56px; font-size: 1.15rem; }
-input:not([type=checkbox]) { min-height: 44px; background: var(--papel); }
+input:not([type=checkbox]) { min-height: 44px; }
 .nota { background: var(--oro-fondo); border-radius: 8px; padding: .6rem .8rem; }
 
 body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; background: #0d0e16; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.jugando button { box-shadow: none; }
 .jugando main { padding: 0; max-width: none; display: block; }
 .consola { --mandos: 236px; --alto: min(calc((100dvh - var(--ar) - var(--ab) - var(--mandos)) / 2), calc((100vw - var(--iz) - var(--de)) * .75));
   position: fixed; inset: 0; padding: var(--ar) var(--de) var(--ab) var(--iz); display: flex; flex-direction: column; touch-action: none; }

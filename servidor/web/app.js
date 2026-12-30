@@ -1,5 +1,6 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { h, vistaLocke } from "/locke.js";
+import { botonVersion, novedades, version } from "/novedades.js";
 
 const $ = s => document.querySelector(s);
 const vista = $("#vista");
@@ -17,7 +18,7 @@ async function api(ruta, datos, extra) {
   return d;
 }
 
-const mostrar = (...x) => vista.replaceChildren(...x.flat().filter(Boolean));
+const mostrar = (...x) => { document.body.classList.toggle("entrada", !yo); vista.replaceChildren(...x.flat().filter(Boolean)); };
 const formulario = (campos, boton, hacer) => {
   const err = h("p.error", { role: "alert" }), b = h("button.principal", { type: "submit" }, boton);
   return h("form.panel", { onsubmit: async ev => {
@@ -32,8 +33,8 @@ const campo = (texto, props, nota) => h("label", {}, texto, h("input", { require
 // --- entrada ---
 function pantallaEntrar(nueva = location.hash.startsWith("#invitacion")) {
   const claves = { type: "password", name: "clave", minLength: nueva ? 10 : 1, maxLength: 200, autocomplete: nueva ? "new-password" : "current-password" };
-  mostrar(h("div.estrecho", {}, formulario([
-    h("h1", {}, nueva ? "Crea tu cuenta" : "Entra en Sincrolocke"),
+  mostrar(h("div.estrecho", {}, h("div.lema", {}, h("img", { src: "/icono.svg", alt: "" }), h("b", {}, "Sincrolocke"), h("p", {}, "El locke con tus amigos, en tiempo real y sin trampas.")), formulario([
+    h("h1", {}, nueva ? "Crea tu cuenta" : "Entra con tu cuenta"),
     campo("Usuario", { name: "usuario", autocomplete: "username", maxLength: 20 }, nueva && "Letras, números y guiones. Es el nombre que verán los demás."),
     campo("Contraseña", claves, nueva && "Al menos 10 caracteres. No reutilices la de otra web.")],
     nueva ? "Crear cuenta" : "Entrar", async f => {
@@ -41,7 +42,7 @@ function pantallaEntrar(nueva = location.hash.startsWith("#invitacion")) {
       if (nueva || location.hash.startsWith("#invitacion")) history.replaceState(null, "", "/");
       pintar();
     }),
-    h("div.panel.otra", {}, h("span", {}, nueva ? "¿Ya tienes cuenta?" : "¿Aún no tienes cuenta?"), h("button", { onclick: () => pantallaEntrar(!nueva) }, nueva ? "Entrar" : "Crear cuenta"))));
+    h("div.panel.otra", {}, h("span", {}, nueva ? "¿Ya tienes cuenta?" : "¿Aún no tienes cuenta?"), h("button", { onclick: () => pantallaEntrar(!nueva) }, nueva ? "Entrar" : "Crear cuenta")), version && h("small.pie", {}, `v${version}`)));
 }
 
 // --- lista de lockes ---
@@ -62,13 +63,13 @@ function invitacion(p, grande) {
 
 const comoJugar = () => h("section.caja", {}, h("h2", {}, "Cómo jugar"), h("p.suave", {}, "Elige uno de los dos caminos. Puedes cambiar cuando quieras: tu partida pasa de uno a otro, pero guarda antes desde el menú del juego."),
   h("div.caminos", {},
-    h("section.panel", {}, h("h3", {}, "En Windows, con melonDS"), h("p.suave", {}, "Instalas el emulador en tu ordenador y lo abres con nuestro lanzador."),
+    h("section.panel.camino", {}, h("h3", {}, "En Windows, con melonDS"), h("p.suave", {}, "Instalas el emulador en tu ordenador y lo abres con nuestro lanzador."),
       h("ol.pasos", {},
         h("li", {}, "Descarga el lanzador y melonDS. Pon el lanzador en una carpeta para él."),
         h("li", {}, "Abre el lanzador y entra con esta misma cuenta."),
         h("li", {}, "Elige el locke, indica dónde están melonDS y tu HeartGold en español (.nds) y pulsa «Jugar».")),
       h("div.fila.botones", {}, h("a.boton", { href: "/api/lanzador" }, "Descargar el lanzador"), h("a.boton.claro", { href: "https://melonds.kuribo64.net/downloads.php", rel: "noopener", target: "_blank" }, "Descargar melonDS"))),
-    h("section.panel", {}, h("h3", {}, "En el navegador"), h("p.suave", {}, "iPhone, Android u ordenador, sin instalar ningún emulador."),
+    h("section.panel.camino", {}, h("h3", {}, "En el navegador"), h("p.suave", {}, "iPhone, Android u ordenador, sin instalar ningún emulador."),
       h("ol.pasos", {},
         h("li", {}, "Pulsa el botón de abajo. En iPhone, ábrelo con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
         h("li", {}, "Entra con esta misma cuenta."),
@@ -82,11 +83,11 @@ async function pantallaLockes(dentro) {
   mostrar(
     h("h1", {}, dentro ? `Ya estás en ${dentro}` : "Lockes"),
     l.length ? h("ul.lockes", {}, l.map(x => h("li", {}, h("a", { href: "#locke=" + x.id }, h("b", {}, x.nombre),
-      h("span.suave", {}, !x.final_sha && !x.roms ? "Falta la ROM" : cuantos(x.jugadores))))))
+      h("span", {}, !x.final_sha && !x.roms ? "Falta la ROM" : cuantos(x.jugadores))))))
       : !pub.length && h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
     pub.filter(p => !l.some(x => x.id === p.id)).map(p => invitacion(p)),
     comoJugar(),
-    yo.admin && nuevoLocke(l.filter(x => !x.final_sha && !x.roms)));
+    yo.admin && h("details.crear", { open: !l.length || l.some(x => !x.final_sha && !x.roms) }, h("summary", {}, "Crear un locke"), nuevoLocke(l.filter(x => !x.final_sha && !x.roms))));
 }
 
 async function subirRoms(id, original, randomizadas, estado, comun) {
@@ -108,7 +109,6 @@ async function subirRoms(id, original, randomizadas, estado, comun) {
 function nuevoLocke(sinRom) {
   let id = null;
   return formulario([
-    h("h2", {}, "Crear un locke"),
     campo("Nombre", { name: "nombre", maxLength: 40, value: sinRom[0]?.nombre || "" }),
     h("div.fila", {}, campo("HeartGold original", { type: "file", name: "a", accept: ".nds" }), campo("HeartGold randomizadas", { type: "file", name: "b", accept: ".nds", multiple: true })),
     h("small", {}, "Elige una randomizada por jugador y cada uno recibirá la suya al azar. Si eliges solo una, todos jugarán la misma."),
@@ -159,7 +159,7 @@ async function verMiembros() {
 // --- un locke ---
 async function pantallaLocke(id) {
   const mio = turno, v = vistaLocke({ id, api, T, admin: !!yo.admin,
-    botones: () => [yo.admin && h("button.principal", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores"), h("a", { href: "#" }, "Todos los lockes")] });
+    botones: () => [yo.admin && h("button.principal", { onclick: () => verMiembros().catch(e => alert(e.message)) }, "Añadir jugadores"), h("a.boton.claro", { href: "#" }, "Todos los lockes")] });
   try { await v.cargar(); } catch (e) { v.cerrar(); throw e; }
   if (mio !== turno) return v.cerrar();
   locke = v; mostrar(v.nodo);
@@ -168,11 +168,17 @@ async function pantallaLocke(id) {
 }
 
 // --- navegación ---
+function botonTema() {
+  const raiz = document.documentElement.classList, b = h("button.liso.tema", { onclick: () => { raiz.toggle("claro"); try { localStorage.setItem("tema", raiz.contains("claro") ? "claro" : "oscuro"); } catch { /* valdrá hasta recargar */ } pon(); } });
+  const pon = () => { const claro = raiz.contains("claro"); b.textContent = claro ? "☾\uFE0E" : "☀\uFE0E"; b.title = claro ? "Modo oscuro" : "Modo claro"; b.setAttribute("aria-label", b.title); };
+  pon(); return b;
+}
 async function pintar() {
   turno++; directo?.close(); directo = null; locke?.cerrar(); locke = null;
-  $("#cabecera").replaceChildren(h("a.marca", { href: "#" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), h("span.hueco", {}),
+  $("#cabecera").replaceChildren(h("a.marca", { href: "#" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), ...[botonVersion(h, () => { location.hash = "novedades"; })].filter(Boolean), h("span.hueco", {}), botonTema(),
     ...(yo ? [h("span.suave", {}, yo.nombre), h("button.liso", { onclick: async () => { await api("/salir", {}); yo = null; ahoraNo = false; pintar(); } }, "Salir")] : []));
   if (!yo) return pantallaEntrar();
+  if (location.hash === "#novedades") { mostrar(novedades(h, h("a.boton.claro", { href: "#" }, "Volver"))); return $(".version").classList.remove("nueva"); }
   const id = Number(new URLSearchParams(location.hash.slice(1)).get("locke"));
   try { await (id ? pantallaLocke(id) : pantallaLockes()); }
   catch (e) { if (yo) mostrar(h("p.panel.error", {}, e.message)); }

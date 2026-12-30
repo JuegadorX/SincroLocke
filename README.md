@@ -160,6 +160,10 @@ Los avisos no castigan a nadie: el grupo decide. El administrador puede dar uno 
 
 Está probado con HeartGold en español, con melonDS 1.1 en Windows y con Chrome. SoulSilver y otros idiomas usan las mismas estructuras, pero no se han probado.
 
+## Versiones
+
+Los cambios de cada versión están en [`servidor/web/novedades.json`](servidor/web/novedades.json). La web los enseña al pulsar el número de versión, y la primera de la lista es la que sale como actual.
+
 ## Desarrollo
 
 ```sh
