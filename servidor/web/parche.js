@@ -85,6 +85,29 @@ export function generacion(rom, G) {
   return mejor[1];
 }
 
+const SIGNOS = { 0x1a9: "¡", 0x1aa: "¿", 0x1ab: "!", 0x1ac: "?", 0x1ad: ",", 0x1ae: ".", 0x1af: "…", 0x1b0: "·", 0x1b1: "/", 0x1b2: "‘", 0x1b3: "’", 0x1b4: "“", 0x1b5: "”", 0x1b9: "(", 0x1ba: ")", 0x1bb: "♂", 0x1bc: "♀", 0x1bd: "+", 0x1be: "-", 0x1bf: "*", 0x1c0: "#", 0x1c1: "=", 0x1c2: "&", 0x1c3: "~", 0x1c4: ":", 0x1c5: ";", 0x1d2: "%", 0x1de: " ", 0xe000: " ", 0x25bc: " ", 0x25bd: " " };
+const letra = c => SIGNOS[c] ?? (c >= 0x121 && c <= 0x12a ? String.fromCharCode(c - 0xf1) : c >= 0x12b && c <= 0x144 ? String.fromCharCode(c - 0xea) : c >= 0x145 && c <= 0x15e ? String.fromCharCode(c - 0xe4) : c >= 0x15f && c <= 0x19e ? String.fromCharCode(c - 0x9f) : "");
+/** Los textos de un fichero de mensajes del juego, en una línea cada uno. */
+export function mensajes(d) {
+  const v = new DataView(d.buffer, d.byteOffset, d.length), n = v.getUint16(0, true), clave = v.getUint16(2, true);
+  return Array.from({ length: n }, (_, i) => {
+    const k = (clave * 765 * (i + 1)) & 0xffff, q = k * 0x10001, pos = (v.getUint32(4 + i * 8, true) ^ q) >>> 0, l = (v.getUint32(8 + i * 8, true) ^ q) >>> 0;
+    let c = (596947 * (i + 1)) & 0xffff, t = "";
+    for (let j = 0; j < l; j++, c = (c + 18749) & 0xffff) t += letra(v.getUint16(pos + j * 2, true) ^ c);
+    return t.replace(/ +/g, " ").trim();
+  });
+}
+
+/** Qué aprende cada especie, `[nivel, movimiento]`; cómo evoluciona, `[método, dato, especie]`; y qué hacen los ataques, `[tipo, categoría, potencia, precisión, PP, probabilidad, texto]`, y las habilidades. */
+export function aprende(rom) {
+  const mov = piezas(fichero(rom, "a/0/3/3")), evo = piezas(fichero(rom, "a/0/3/4")), lee = d => { const v = new DataView(d.buffer, d.byteOffset, d.length); return Array.from({ length: d.length >> 1 }, (_, i) => v.getUint16(i * 2, true)); };
+  const movs = Array.from({ length: 508 }, (_, i) => { const l = i ? lee(mov(i)) : [], fin = l.indexOf(0xffff); return l.slice(0, fin < 0 ? undefined : fin).map(x => [x >> 9, x & 511]).filter(([n, x]) => n && x); });
+  const evos = Array.from({ length: 494 }, (_, i) => { const l = i ? lee(evo(i)) : []; return [0, 1, 2, 3, 4, 5, 6].map(k => l.slice(k * 3, k * 3 + 3)).filter(x => x[0]); });
+  const ataque = piezas(fichero(rom, "a/0/1/1")), textos = piezas(fichero(rom, "a/0/2/7")), que = mensajes(textos(749));
+  const ataques = Array.from({ length: 468 }, (_, i) => { const a = ataque(i); return [a[4], a[2], a[3], a[5], a[6], a[7], i ? que[i] : ""]; });
+  return { movs, evos, ataques, habilidades: mensajes(textos(722)) };
+}
+
 export async function crearParche(a, b, G) {
   const juego = d => new TextDecoder("latin1").decode(d.subarray(0, 15));
   if (!/^POKEMON (HG|SS)\0\0IP[KG]$/.test(juego(a))) throw Error("La ROM original no parece Pokémon HeartGold ni SoulSilver.");
@@ -93,7 +116,7 @@ export async function crearParche(a, b, G) {
   if (base === final) throw Error("Las dos ROM son idénticas: elige la randomizada en el segundo hueco.");
   const gz = new Blob(diferencias(a, b)).stream().pipeThrough(new CompressionStream("gzip"));
   const parche = new Blob(["SLKP1\n", await new Response(gz).arrayBuffer()]);
-  return { base, final, tam: b.length, parche, gen: G ? generacion(b, G) : null };
+  return { base, final, tam: b.length, parche, gen: G ? generacion(b, G) : null, aprende: G ? aprende(b) : null };
 }
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope)

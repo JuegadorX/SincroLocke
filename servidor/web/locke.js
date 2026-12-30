@@ -54,6 +54,53 @@ async function verShowdown(j, equipo) {
   area.setSelectionRange(0, 0); area.scrollTop = 0;
 }
 
+// --- lo que aprende y cómo evoluciona ---
+const voz = new Audio();
+voz.volume = .35;
+/** El grito que hace en el juego. Si el navegador no sabe leerlo o no hay red, no pasa nada. */
+function grito(n) { voz.src = `https://raw.githubusercontent.com/PokeAPI/cries/main/cries/pokemon/legacy/${n}.ogg`; voz.play().catch(() => {}); }
+
+const AMISTAD = "al subir de nivel con mucha amistad", conObjeto = o => T.objetos[o] || "un objeto";
+const EVOLUCIONA = { 1: () => AMISTAD, 2: () => AMISTAD + ", de día", 3: () => AMISTAD + ", de noche", 4: n => `al nivel ${n}`, 5: () => "por intercambio", 6: o => `por intercambio, llevando ${conObjeto(o)}`, 7: o => `con ${conObjeto(o)}`,
+  8: n => `al nivel ${n}, con más Ataque que Defensa`, 9: n => `al nivel ${n}, con el mismo Ataque que Defensa`, 10: n => `al nivel ${n}, con más Defensa que Ataque`, 11: n => `al nivel ${n}, si le toca al azar`, 12: n => `al nivel ${n}, si le toca al azar`,
+  13: n => `al nivel ${n}`, 14: n => `al nivel ${n}, con un hueco en el equipo y una Poké Ball`, 15: () => "al subir de nivel con mucha belleza", 16: o => `con ${conObjeto(o)}, solo machos`, 17: o => `con ${conObjeto(o)}, solo hembras`,
+  18: o => `al subir de nivel de día, llevando ${conObjeto(o)}`, 19: o => `al subir de nivel de noche, llevando ${conObjeto(o)}`, 20: x => `al subir de nivel sabiendo ${T.movimientos[x]}`, 21: x => `al subir de nivel con ${especie(x)} en el equipo`,
+  22: n => `al nivel ${n}, solo machos`, 23: n => `al nivel ${n}, solo hembras`, 24: () => "en un sitio que no existe en este juego", 25: () => "en un sitio que no existe en este juego", 26: () => "en un sitio que no existe en este juego" };
+const familias = new Map(), saberes = new Map();
+const TIPOS = ["Normal", "Lucha", "Volador", "Veneno", "Tierra", "Roca", "Bicho", "Fantasma", "Acero", "???", "Fuego", "Agua", "Planta", "Eléctrico", "Psíquico", "Hielo", "Dragón", "Siniestro"];
+const NATURALEZA = ["Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."];
+const queNaturaleza = n => n % 6 ? `+10 % ${NATURALEZA[n / 5 | 0]}, −10 % ${NATURALEZA[n % 5]}` : "No cambia ninguna estadística";
+/** Qué hacen ataques y habilidades en la ROM de ese jugador. Se pide una vez por jugador. */
+function saber(u) {
+  const k = id + "/" + u;
+  if (!saberes.has(k)) saberes.set(k, api(`/lockes/${id}/aprende/${u}`).then(s => { if (!s.ataques.length) saberes.delete(k); return s; }, () => { saberes.delete(k); return { ataques: [], habilidades: [] }; }));
+  return saberes.get(k);
+}
+const chapaTipo = a => h("span.tipo.t" + a[0], {}, TIPOS[a[0]]);
+/** Tipo, categoría, números y qué hace, con los datos de su ROM. */
+const explica = ([, cat, pot, pre, pp, prob, texto]) => [h("p.datos", {}, [["Físico", "Especial", "De estado"][cat], cat < 2 && (pot > 1 ? `Potencia ${pot}` : "Potencia variable"), pre ? `Precisión ${pre}` : cat < 2 && "No falla", `${pp} PP`, prob > 0 && prob < 100 && `Efecto ${prob} %`].filter(Boolean).map(x => x.replaceAll(" ", "\u00a0")).join(" · ")), h("p", {}, texto)];
+/** Sus movimientos por nivel, en qué evoluciona y los movimientos de cada evolución, según la ROM de ese jugador. */
+function aprende(u, m) {
+  const hueco = h("section.aprende", {}, h("p.suave", {}, "Cargando movimientos y evoluciones…")), clave = [id, u, m.uid, m.especie, m.forma, m.nivel].join("/");
+  const pinta = (l, s) => {
+    if (!l.length) return hueco.replaceChildren(h("p.suave", {}, "Todavía no se sabe qué aprende: faltan los movimientos de su ROM." + (admin ? " Se añaden con herramientas/aprende.mjs." : "")));
+    const nombre = new Map(l.map(x => [x.especie, x])), como = x => l.flatMap(y => y.evos.filter(e => e[2] === x).map(e => (y.especie === m.especie ? "" : `Desde ${especie(y.especie)}, `) + (EVOLUCIONA[e[0]]?.(e[1]) || "de otra forma")));
+    const frase = t => t[0].toUpperCase() + t.slice(1), lista = h("div", {});
+    const ver = x => {
+      for (const b of fila.children) b.setAttribute("aria-pressed", String(+b.value === x));
+      const movs = nombre.get(x).movs, ya = movs.filter(([, mov]) => mov), luego = movs.filter(([, mov]) => !mov);
+      const tabla = (t, y, cl) => y.length > 0 && [h("h4", {}, t), h("ul.niveles" + cl, {}, y.map(([n, mov]) => h("li", {}, !mov ? h("div.misterio", {}, h("b.num", {}, n), h("span", { title: "Lo sabrás cuando llegue a ese nivel" }, "???")) : h("details", {}, h("summary", {}, h("b.num", {}, n), h("span", {}, T.movimientos[mov] || "—", m.movs.includes(mov) && h("small", {}, " Lo sabe")), chapaTipo(s.ataques[mov])), explica(s.ataques[mov])))))];
+      lista.replaceChildren(...[x !== m.especie && [...new Set(como(x))].map(t => h("p", {}, frase(t) + ".")), tabla(`Aprende desde el nivel ${m.nivel}`, luego, ""), !luego.length && h("p.suave", {}, "Ya no aprende más por nivel."), tabla("Hasta su nivel de ahora", ya, ".ya")].flat(3).filter(Boolean));
+    };
+    const fila = h("div.familia", { role: "group", "aria-label": "Él y sus evoluciones" }, l.map(x => h("button", { value: x.especie, onclick: () => { ver(x.especie); grito(x.especie); } }, sprite(x.especie, false, m.shiny), h("b", {}, especie(x.especie)), h("small", {}, x.especie === m.especie ? "Ahora" : corto(l, x.especie)))));
+    hueco.replaceChildren(h("h3", {}, l.length > 1 ? "Movimientos y evoluciones" : "Movimientos por nivel"), h("p.suave", {}, "Pulsa un movimiento para ver qué hace. Los que le quedan por aprender son un misterio."), ...(l.length > 1 ? [fila] : []), lista, ...(l.length > 1 ? [] : [h("p.suave", {}, "No evoluciona.")]));
+    ver(m.especie);
+  };
+  Promise.all([familias.get(clave) || api(`/lockes/${id}/aprende/${u}/${m.uid}`), saber(u)]).then(([l, s]) => { if (l.length) familias.set(clave, l); pinta(s.ataques.length ? l : [], s); }).catch(e => hueco.replaceChildren(h("p.error", {}, e.message)));
+  return hueco;
+}
+const corto = (l, x) => { const [e, d] = l.flatMap(y => y.evos).find(y => y[2] === x); return [4, 8, 9, 10, 11, 12, 13, 14, 22, 23].includes(e) ? `Nivel ${d}` : [7, 16, 17].includes(e) ? conObjeto(d) : e < 4 ? "Amistad" : e < 7 ? "Intercambio" : e > 23 ? "No se puede" : "Especial"; };
+
 // --- un locke ---
 const muerto = (u, uid) => datos.muertes.find(m => m.usuario === u && m.uid === uid);
 
@@ -61,7 +108,7 @@ function tarjetaMon(u, m) {
   const f = muerto(u, m.uid), v = m.ps_max ? m.ps / m.ps_max : null;
   const barra = v !== null && !f && h("span.vida" + (v <= .2 ? ".poca" : v <= .5 ? ".media" : ""), {}, h("i", {}));
   if (barra) barra.firstChild.style.width = v * 100 + "%";
-  return h("button.mon" + (f ? ".muerto" : ""), { onclick: () => verFicha(u, m), title: m.huevo ? "Huevo" : especie(m.especie) },
+  return h("button.mon" + (f ? ".muerto" : ""), { onclick: () => { if (!m.huevo) grito(m.especie); verFicha(u, m); }, title: m.huevo ? "Huevo" : especie(m.especie) },
     m.huevo ? h("span.sprite", {}, "Huevo") : sprite(m.especie, false, m.shiny),
     h("span.nombre", {}, m.huevo ? "Huevo" : m.mote || especie(m.especie)), h("span.suave.num", {}, f ? "Muerto" : `Nv. ${m.nivel}`), barra);
 }
@@ -70,17 +117,24 @@ function verFicha(u, m) {
   const f = muerto(u, m.uid), d = (t, x) => [h("dt", {}, t), h("dd", {}, x)];
   const est = ["PS", "Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."];
   const barra = x => { const i = h("i", {}); i.style.width = x / 31 * 100 + "%"; return h("span.vida" + (x < 11 ? ".poca" : x < 21 ? ".media" : ""), { "aria-hidden": "true" }, i); };
+  const habil = h("small", {}), movs = h("ul.movs", { "aria-label": "Movimientos" }, m.movs.map(x => h("li", {}, h("b", {}, T.movimientos[x] || "—"))));
+  saber(u).then(s => {
+    habil.textContent = s.habilidades[m.habilidad] || "";
+    if (s.ataques.length) movs.replaceChildren(...m.movs.map(x => h("li", {}, h("b", {}, T.movimientos[x] || "—", s.ataques[x] && chapaTipo(s.ataques[x])), s.ataques[x] && explica(s.ataques[x]))));
+  });
   ficha.replaceChildren(h("div.ficha", {},
     h("div.retrato", {}, sprite(m.especie, !!f, m.shiny), h("div", {}, h("h2", {}, m.mote || especie(m.especie)),
       h("p.suave", {}, `${especie(m.especie)}, nivel ${m.nivel}${["♂", "♀", ""][m.genero] ? " " + ["♂", "♀"][m.genero] : ""}${m.shiny ? ", variocolor" : ""}`),
       f && h("p.error", {}, `Murió en ${lugar(f.lugar)}`))),
-    h("dl", {}, m.ps_max !== undefined && d("PS", `${m.ps} de ${m.ps_max}`), d("Naturaleza", T.naturalezas[m.naturaleza]), d("Habilidad", T.habilidades[m.habilidad] || "—"),
+    h("dl", {}, m.ps_max !== undefined && d("PS", `${m.ps} de ${m.ps_max}`), d("Naturaleza", [T.naturalezas[m.naturaleza], h("small", {}, queNaturaleza(m.naturaleza))]), d("Habilidad", [T.habilidades[m.habilidad] || "—", habil]),
       d("Objeto", m.objeto ? T.objetos[m.objeto] || "—" : "Ninguno"),       d("Conseguido en", `${lugar(m.lugar)}${m.nivel_captura ? `, a nivel ${m.nivel_captura}` : ""}`)),
-    h("ul.movs", { "aria-label": "Movimientos" }, m.movs.map(x => h("li", {}, T.movimientos[x] || "—"))),
+    movs,
     h("table.num.ivs", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", { colSpan: 2 }, "IV"), h("th", {}, "EV"))),
       h("tbody", {}, est.map((n, i) => h("tr", {}, h("th", { scope: "row" }, n), h("td", {}, m.ivs[i]), h("td", {}, barra(m.ivs[i])), h("td", {}, m.evs[i]))))),
+    !m.huevo && aprende(u, m),
     h("button", { onclick: () => ficha.close() }, "Cerrar")));
   ficha.showModal();
+  ficha.scrollTop = 0;
 }
 
 function anular(tipo, id) {

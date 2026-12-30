@@ -366,7 +366,7 @@ def test_solo_la_pagina_para_jugar_puede_ejecutar_el_emulador(m):
                        ("/jugar/manifest.webmanifest", "application/manifest+json"), ("/jugar/icono-180.png", "image/png"), ("/jugar/emu/COPYING", "")):
         r, c = csp(ruta)
         assert r.status_code == 200 and tipo in r.headers["content-type"], ruta
-        assert "'wasm-unsafe-eval'" in c and c.count("http") == c.count("img-src 'self' https://raw.githubusercontent.com/PokeAPI/;") == 1 and "unsafe-inline" not in c and "'unsafe-eval'" not in c
+        assert "'wasm-unsafe-eval'" in c and c.count("http") == 2 and all(s in c for s in ("img-src 'self' https://raw.githubusercontent.com/PokeAPI/;", "media-src https://raw.githubusercontent.com/PokeAPI/;")) and "unsafe-inline" not in c and "'unsafe-eval'" not in c
         assert r.headers["x-frame-options"] == "DENY" and r.headers["cache-control"] == "no-cache"
     for ruta in ("/", "/app.js", "/jugar", "/jugarx", "/api/yo", "/api/jugar/"):
         assert "wasm" not in csp(ruta)[1], ruta

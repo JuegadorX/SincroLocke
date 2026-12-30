@@ -76,7 +76,7 @@ const comoJugar = () => h("section.caja", {}, h("h2", {}, "Cómo jugar"), h("p.s
         h("li", {}, "En el móvil, instala antes la app con el botón de abajo. En iPhone, ábrela con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
         h("li", {}, "Entra en tu locke y pulsa «Jugar»."),
         h("li", {}, "La primera vez, elige tu HeartGold en español (.nds). No sale de tu dispositivo.")),
-      h("div.fila.botones", {}, h("a.boton.claro", { href: "/jugar/" }, "Abrir la app del móvil")))));
+      h("div.fila.botones", {}, h("a.boton", { href: "/jugar/" }, "▶\uFE0E Jugar o abrir la app del móvil")))));
 
 async function pantallaLockes(dentro) {
   const mio = turno, [l, pub] = await Promise.all([api("/lockes"), api("/publicos")]);
@@ -105,6 +105,7 @@ async function subirRoms(id, original, randomizadas, estado, comun) {
     estado(`Subiendo la ROM${cual}…`);
     await api(`/lockes/${id}/${comun ? "parche" : "roms"}`, undefined, { method: comun ? "PUT" : "POST", body: p.parche,
       headers: { "X-Sincrolocke": "1", "X-Base": p.base, "X-Final": p.final, "X-Tam": String(p.tam), "X-Gen": String(p.gen) } });
+    await api(`/lockes/${id}/aprende`, { final_sha: p.final, ...p.aprende });
   }
 }
 

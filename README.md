@@ -98,6 +98,15 @@ sudo sincrolocke-gestion cambiar-roms NÚMERO_DEL_LOCKE < cambio.roms
 
 En el navegador, cada jugador tendrá que elegir otra vez su HeartGold original. El lanzador lo hace solo.
 
+### Movimientos y evoluciones de cada ROM
+
+Al pulsar un Pokémon, su ficha dice a qué niveles aprende movimientos él y sus evoluciones, cómo evoluciona y qué hacen su naturaleza, su habilidad y cada ataque, según la ROM de ese jugador. Los movimientos por encima de su nivel salen como «???»: el servidor no dice cuáles son hasta que llega. Los textos y los números salen de esa ROM y se guardan solo en tu servidor: en este repositorio no hay ninguno. Al crear un locke o añadir ROM, la web lo guarda sola. Para las ROM que ya estaban, o las que pongas con `cambiar-roms`, hay que sacarlo de los `.nds`:
+
+```sh
+node herramientas/aprende.mjs aprende.json carpeta_con_las_roms
+sudo sincrolocke-gestion aprende < aprende.json          # en el servidor
+```
+
 ### SOT y torneos en Showdown
 
 Cada tarjeta lleva el **SOT** del equipo (*strength of team*), un número al estilo ELO: `800 · log10(suma) − 500`, donde la suma son las seis estadísticas de cada Pokémon vivo del equipo, con su nivel, IV, EV y naturaleza y las estadísticas base de la generación de la ROM. Un equipo recién empezado ronda los 1000 puntos, y tener el doble de estadísticas que otro son unos 240 más. No cuenta tipos, movimientos ni habilidades. Las tarjetas y las columnas van de más a menos SOT. El cálculo está en `servidor/fuerza.py`.
@@ -197,4 +206,4 @@ El emulador ya va compilado en `servidor/web/jugar/emu/`. Para rehacerlo hace fa
 
 MIT, salvo el emulador: `emulador/` y `servidor/web/jugar/emu/` derivan de DeSmuME y son GPL-2.0-or-later ([texto](servidor/web/jugar/emu/COPYING)). El código fuente de lo compilado es el commit de desmume-wasm que indica `emulador/compilar.sh`, más `arreglos.patch` y `puente.cpp`.
 
-Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.
+Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos y los gritos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites) y [PokeAPI/cries](https://github.com/PokeAPI/cries). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.

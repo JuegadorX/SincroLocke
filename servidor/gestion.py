@@ -1,7 +1,7 @@
-"""Tareas de administración desde la propia máquina: python -m servidor.gestion crear-admin NOMBRE | clave NOMBRE | borrar NOMBRE | borrar-lockes NÚMERO... | cambiar-roms NÚMERO < cambio.roms"""
+"""Tareas de administración desde la propia máquina: python -m servidor.gestion crear-admin NOMBRE | clave NOMBRE | borrar NOMBRE | borrar-lockes NÚMERO... | cambiar-roms NÚMERO < cambio.roms | aprende < aprende.json"""
 import getpass, hashlib, json, os, secrets, sys, time
 
-from . import validar as v
+from . import aprende, validar as v
 from .db import Base
 from .seguridad import cifrar_clave
 
@@ -65,12 +65,29 @@ def cambiar_roms(db, locke, f):
     print(f"Hecho: {len(roms)} ROM cambiadas ({', '.join(r['nombre'] for r in roms if r['nombre']) or 'ninguna repartida'}). Partidas e historial, sin tocar.")
 
 
+def guardar_aprende(db, f):
+    """Guarda los movimientos y evoluciones que saca herramientas/aprende.mjs. Vale también para ROM que se vayan a instalar después."""
+    try:
+        d = f.read(2**26 + 1)
+        fichas = v.lista(json.loads(d) if len(d) <= 2**26 else None, 200, aprende.datos)
+    except ValueError:                         # también JSON mal formado y v.Invalido
+        sys.exit("Eso no es un aprende.json. No se ha cambiado nada.")
+    with db.tx() as c:
+        for x in fichas:
+            aprende.guardar(c, x)
+    faltan = db.uno("SELECT count(*) n FROM (SELECT final_sha FROM roms UNION SELECT final_sha FROM lockes WHERE final_sha IS NOT NULL) WHERE final_sha NOT IN (SELECT final_sha FROM aprende)")["n"]
+    print(f"Hecho: movimientos y evoluciones de {len(fichas)} ROM. " + (f"Faltan los de {faltan} ROM en uso." if faltan else "Están los de todas las ROM en uso."))
+
+
 def main():
     varios = len(sys.argv) > 2 and sys.argv[1] == "borrar-lockes" and all(x.isascii() and x.isdigit() and len(x) < 10 for x in sys.argv[2:])
-    if not varios and (len(sys.argv) != 3 or sys.argv[1] not in ("crear-admin", "clave", "borrar", "cambiar-roms") or (sys.argv[1] == "cambiar-roms" and not (sys.argv[2].isascii() and sys.argv[2].isdigit() and len(sys.argv[2]) < 10))):
+    solo = sys.argv[1:] == ["aprende"]
+    if not varios and not solo and (len(sys.argv) != 3 or sys.argv[1] not in ("crear-admin", "clave", "borrar", "cambiar-roms") or (sys.argv[1] == "cambiar-roms" and not (sys.argv[2].isascii() and sys.argv[2].isdigit() and len(sys.argv[2]) < 10))):
         sys.exit(__doc__)
     os.umask(0o077)
     db = Base(os.environ.get("SINCROLOCKE_DATOS", "datos"))
+    if solo:
+        return guardar_aprende(db, sys.stdin.buffer)
     if varios:
         return borrar_lockes(db, set(map(int, sys.argv[2:])))
     if sys.argv[1] == "cambiar-roms":

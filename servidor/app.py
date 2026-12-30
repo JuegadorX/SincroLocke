@@ -10,7 +10,7 @@ from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Re
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from . import torneo as cuadro, tratos, validar as v
+from . import aprende as saber, torneo as cuadro, tratos, validar as v
 from .db import Base
 from .fuerza import estadisticas, sot, vivos
 from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
@@ -36,14 +36,14 @@ MAX_DISPOSITIVOS = 5                          # por cuenta: ordenador, móvil…
 
 CABECERAS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; "
-                               "img-src 'self' https://raw.githubusercontent.com/PokeAPI/; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+                               "img-src 'self' https://raw.githubusercontent.com/PokeAPI/; media-src https://raw.githubusercontent.com/PokeAPI/; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
     "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Resource-Policy": "same-origin",
     "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
     "Strict-Transport-Security": "max-age=31536000",
 }
-# Solo la página para jugar ejecuta WebAssembly (el emulador). De fuera solo carga las imágenes de los Pokémon. El resto de la web sigue sin permitirlo.
-CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://raw.githubusercontent.com/PokeAPI/; "
+# Solo la página para jugar ejecuta WebAssembly (el emulador). De fuera solo carga las imágenes y los gritos de los Pokémon. El resto de la web sigue sin permitirlo.
+CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' https://raw.githubusercontent.com/PokeAPI/; media-src https://raw.githubusercontent.com/PokeAPI/; "
            "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
@@ -493,6 +493,28 @@ def crear_app(carpeta, hosts=()):
         f = db.uno("SELECT cajas FROM jugadores WHERE locke=? AND usuario=?", l["id"], req.path_params["usuario"])
         return Response((f and f["cajas"]) or "[]", media_type="application/json")
 
+    async def aprende(req):
+        """El administrador guarda lo que aprende cada especie en una ROM del locke; cualquiera de dentro mira lo de un Pokémon de un jugador, o qué hacen ahí ataques y habilidades."""
+        if req.method == "POST":
+            l = el_locke(req, quien(req, admin=True))
+            d = saber.datos(await cuerpo(req, saber.MAXIMO))
+            with db.tx() as c:
+                if not c.execute("SELECT 1 FROM lockes WHERE id=?1 AND final_sha=?2 UNION SELECT 1 FROM roms WHERE locke=?1 AND final_sha=?2", (l["id"], d["final_sha"])).fetchone():
+                    raise HTTPException(404, "Esa ROM no es de este locke")
+                saber.guardar(c, d)
+            return JSONResponse({})
+        l, p = el_locke(req, mira(req)), req.path_params
+        f = db.uno("SELECT datos FROM aprende WHERE final_sha=COALESCE(?,(SELECT final_sha FROM roms WHERE locke=? AND usuario=?))", l["final_sha"], l["id"], p["usuario"])
+        d = f and json.loads(f["datos"])
+        if "uid" not in p:
+            return JSONResponse(dict(ataques=d["ataques"], habilidades=d["habilidades"]) if d else dict(ataques=[], habilidades=[]))
+        j = db.uno("SELECT estado,cajas FROM jugadores WHERE locke=? AND usuario=?", l["id"], p["usuario"])
+        equipo, cajas = (json.loads(j["estado"] or "{}").get("equipo", []), json.loads(j["cajas"] or "[]")) if j else ([], [])
+        m = next((m for m in [*equipo, *(m for c in cajas for m in c["mons"])] if m["uid"] == p["uid"] and not m["huevo"]), None)
+        if not m:                                       # el nivel lo pone el servidor: con uno inventado se verían los que faltan
+            raise HTTPException(404, "Ese Pokémon ya no está ahí")
+        return JSONResponse(saber.familia(d, m["especie"], m["forma"], m["nivel"]) if d else [])
+
     async def miembros(req):
         """El administrador decide, entre todas las cuentas, quién está en el locke. Sacar a alguien no borra lo que ya hizo."""
         l = el_locke(req, quien(req, admin=True))
@@ -794,6 +816,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]), Route(L + "/intercambios", permitir, methods=["POST"]),
         Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
+        Route(L + "/aprende", aprende, methods=["POST"]), Route(L + "/aprende/{usuario:int}", aprende), Route(L + "/aprende/{usuario:int}/{uid}", aprende),
         Route(L + "/torneo", torneo, methods=["POST"]), Route(L + "/torneo/{torneo:int}", torneo, methods=["POST"]),
         Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente/pase", pase, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
