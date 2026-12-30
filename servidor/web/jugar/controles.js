@@ -11,7 +11,7 @@ export class Controles {
     const s = this.corte = new AbortController(), o = { signal: s.signal, passive: false };
     this.configurar();
     addEventListener("resize", () => aplicarSitio(zona), o);
-    zona.addEventListener("pointerdown", e => { if (e.target.closest("button")) return; e.preventDefault(); this.dedo(e, true); }, o);
+    zona.addEventListener("pointerdown", e => { if (e.target.closest("button, input")) return; e.preventDefault(); this.dedo(e, true); }, o);
     addEventListener("pointermove", e => { if (this.dedos.has(e.pointerId)) this.dedo(e); else if (this.lapiz?.id === e.pointerId) this.punto(e, tactil); }, o);
     for (const t of ["pointerup", "pointercancel"]) addEventListener(t, e => {
       if (this.dedos.delete(e.pointerId)) this.pintar();

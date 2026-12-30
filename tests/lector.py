@@ -1,14 +1,9 @@
-"""Lee en directo una partida de HeartGold/SoulSilver abierta en melonDS (Windows).
+"""El mismo lector que servidor/web/jugar/lector.js, escrito aparte en Python: test_navegador.py comprueba que los dos ven lo mismo.
 
-Solo lectura: abre el proceso sin permiso de escritura. Los datos se localizan por su estructura y no por
-direcciones fijas, así que sirve para cualquier idioma y para ROM randomizadas.
+Los datos se localizan por su estructura y no por direcciones fijas, así que sirve para cualquier idioma y para ROM randomizadas.
 Estructuras: descompilación pública https://github.com/pret/pokeheartgold
 """
-import ctypes as C
 import struct
-from ctypes import wintypes as W
-
-from .rom import nivel as nivel_por_exp
 
 RAM, TAM = 0x02000000, 0x400000
 FIRMAS = (b"POKEMON HG\0\0IPK", b"POKEMON SS\0\0IPG")
@@ -19,7 +14,7 @@ SIGNOS = dict(zip(range(0x1A9, 0x1C6), "¡¿!?,.…·/‘’“”„«»()♂�
 
 
 class Cerrado(Exception):
-    """melonDS se ha cerrado o ya no hay partida."""
+    """Ya no hay partida."""
 
 
 def _letra(c):
@@ -46,6 +41,27 @@ def cifrar(d, s):
     return struct.pack("<%dH" % len(w), *w)
 
 
+def _exp(c, n):
+    if n < 2:
+        return 0
+    k = n ** 3
+    if c == 1:                                    # errática
+        return k * (100 - n) // 50 if n <= 50 else k * (150 - n) // 100 if n <= 68 else k * ((1911 - 10 * n) // 3) // 500 if n <= 98 else k * (160 - n) // 100
+    if c == 2:                                    # fluctuante
+        return k * ((n + 1) // 3 + 24) // 50 if n <= 15 else k * (n + 14) // 50 if n <= 36 else k * (n // 2 + 32) // 50
+    if c == 3:                                    # parabólica
+        return 6 * k // 5 - 15 * n * n + 100 * n - 140
+    return {4: 4 * k // 5, 5: 5 * k // 4}.get(c, k)
+
+
+TABLA = [[_exp(c, n) for n in range(101)] for c in range(6)]
+
+
+def nivel(curva, exp):
+    t = TABLA[curva if curva < 6 else 0]
+    return max(n for n in range(1, 101) if t[n] <= exp)
+
+
 def pokemon(b, curvas=None):
     """Devuelve los datos, None si el hueco está vacío, o False si el juego lo está escribiendo ahora mismo."""
     pid, fl, suma = struct.unpack_from("<IHH", b)
@@ -63,7 +79,7 @@ def pokemon(b, curvas=None):
     iv = struct.unpack_from("<I", B, 0x10)[0]
     r = dict(
         uid="%08x%s" % (pid, "s" if especie == 292 else ""),    # Shedinja comparte identificador con Ninjask
-        especie=especie, mote=texto(N[:22]), objeto=objeto, exp=exp, amistad=A[0xC], habilidad=A[0xD], naturaleza=pid % 25,
+        especie=especie, mote=texto(N[:22]), objeto=objeto, exp=exp, amistad=A[0xC], belleza=A[0x17], habilidad=A[0xD], naturaleza=pid % 25,
         movs=[m for m in struct.unpack_from("<4H", B) if m], ivs=[iv >> 5 * i & 31 for i in range(6)], evs=list(A[0x10:0x16]),
         shiny=((ot >> 16) ^ (ot & 0xFFFF) ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8, huevo=bool(iv >> 30 & 1),
         genero=B[0x18] >> 1 & 3, forma=B[0x18] >> 3, lugar=struct.unpack_from("<H", B, 0x1E)[0], nivel_captura=D[0x1C] & 127)
@@ -74,41 +90,8 @@ def pokemon(b, curvas=None):
         if r["nivel"] > 100 or r["ps"] > r["ps_max"] or r["ps_max"] > 999:
             return False
     else:
-        r["nivel"] = nivel_por_exp(curvas[especie] if curvas else 0, exp)
+        r["nivel"] = nivel(curvas[especie] if curvas else 0, exp)
     return r
-
-
-class _MBI(C.Structure):
-    _fields_ = [("Base", C.c_uint64), ("AllocBase", C.c_uint64), ("AllocProt", W.DWORD), ("Part", W.WORD),
-                ("Size", C.c_uint64), ("State", W.DWORD), ("Protect", W.DWORD), ("Type", W.DWORD)]
-
-
-class Proceso:
-    def __init__(self, pid):
-        self.k = k = C.WinDLL("kernel32", use_last_error=True)
-        k.OpenProcess.restype = W.HANDLE
-        k.CloseHandle.argtypes = [W.HANDLE]
-        k.ReadProcessMemory.argtypes = [W.HANDLE, C.c_uint64, C.c_void_p, C.c_size_t, C.POINTER(C.c_size_t)]
-        k.VirtualQueryEx.argtypes = [W.HANDLE, C.c_uint64, C.POINTER(_MBI), C.c_size_t]
-        k.VirtualQueryEx.restype = C.c_size_t
-        self.h = k.OpenProcess(0x0410, False, pid)              # consultar + leer
-        if not self.h:
-            raise Cerrado()
-
-    def leer(self, a, n):
-        b, g = C.create_string_buffer(n), C.c_size_t()
-        self.k.ReadProcessMemory(self.h, a, b, n, C.byref(g))
-        return b.raw[:g.value]
-
-    def regiones(self):
-        a, m = 0, _MBI()
-        while a < 1 << 47 and self.k.VirtualQueryEx(self.h, a, C.byref(m), C.sizeof(m)):
-            if m.State == 0x1000 and not m.Protect & 0x101 and 0x1000 <= m.Size <= 1 << 30:
-                yield m.Base, m.Size
-            a = m.Base + m.Size
-
-    def cerrar(self):
-        self.k.CloseHandle(self.h)
 
 
 def _apariciones(d, aguja):

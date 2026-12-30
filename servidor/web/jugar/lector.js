@@ -1,4 +1,4 @@
-// Lee la partida de HeartGold/SoulSilver en la memoria del emulador. Es el mismo lector que cliente/lector.py:
+// Lee la partida de HeartGold/SoulSilver en la memoria del emulador. En tests/lector.py hay otro igual en Python:
 // si cambias uno, cambia el otro (tests/test_navegador.py comprueba que coinciden).
 export const RAM = 0x02000000, TAM = 0x400000;
 const FIRMAS = ["POKEMON HG\0\0IPK", "POKEMON SS\0\0IPG"];
@@ -98,7 +98,7 @@ export function pokemon(b, curva) {
   const iv = u32(w, B + 0x10), seis = [0, 1, 2, 3, 4, 5];
   const r = {
     uid: pid.toString(16).padStart(8, "0") + (especie === 292 ? "s" : ""), especie, mote: texto(c.subarray(N, N + 22)), objeto: u16(w, A + 2), exp,
-    amistad: c[A + 0xC], habilidad: c[A + 0xD], naturaleza: pid % 25, movs: [0, 2, 4, 6].map(i => u16(w, B + i)).filter(m => m),
+    amistad: c[A + 0xC], belleza: c[A + 0x17], habilidad: c[A + 0xD], naturaleza: pid % 25, movs: [0, 2, 4, 6].map(i => u16(w, B + i)).filter(m => m),
     ivs: seis.map(i => iv >>> 5 * i & 31), evs: seis.map(i => c[A + 0x10 + i]),
     shiny: (ot >>> 16 ^ ot & 0xFFFF ^ pid >>> 16 ^ pid & 0xFFFF) < 8, huevo: !!(iv >>> 30 & 1),
     genero: c[B + 0x18] >> 1 & 3, forma: c[B + 0x18] >> 3, lugar: u16(w, B + 0x1E), nivel_captura: c[D + 0x1C] & 127 };

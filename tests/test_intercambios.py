@@ -3,7 +3,7 @@ import binascii, hashlib, io, json, struct, time
 
 import pytest
 
-from cliente.lector import ORDEN
+from lector import ORDEN
 from servidor import cambio
 from tests.test_servidor import CLAVE, envio, m, mon      # noqa: F401 (m es la preparación común)
 
@@ -112,7 +112,7 @@ def t(m):       # noqa: F811
     m.propone = lambda **k: m.ana.post(m.T, json=dict(dict(con=m.eva_id, doy=A, pido=B), **k))
     m.hace = lambda quien, que, n=1: quien.post(f"{m.T}/{n}", json=dict(que=que))
     juega(m.lanz, A, 93, "FANTASMA", extra=["web"])
-    juega(m.eva, B, 25, "CHISPA", extra=["melonds"])
+    juega(m.eva, B, 25, "CHISPA", extra=["web"])
     return m
 
 
@@ -132,7 +132,7 @@ def test_intercambio_entero(t):
     for q, sale, entra in ((t.lanz, (A, 93), (B, 25)), (t.eva, (B, 25), (A, 93))):
         d = q.get(t.P + "/sav").content
         assert cambio.leer(d) == (7, 100) and cambio.buscar(d, *entra) and cambio.buscar(d, *sale) is None
-        assert q.get(t.P + "/web").status_code == q.get(t.P + "/melonds").status_code == 404                # nadie sigue desde un autoguardado de antes
+        assert q.get(t.P + "/web").status_code == 404                # nadie sigue desde un autoguardado de antes
         assert q.put(t.P + "/sav", content=sav({}), headers={"X-Turno": antes[q]["turno"]}).status_code == 409      # ni pisa la nueva
         assert q.post(t.P, json={}).json()["partidas"] != antes[q]["partidas"]
     v = t.ver()

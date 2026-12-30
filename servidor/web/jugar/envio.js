@@ -1,4 +1,4 @@
-// Manda la partida al servidor. Lo mismo que Sesion._enviar en cliente/nucleo.py: lo que no sale se guarda y se reintenta.
+// Manda la partida al servidor. Lo que no sale se guarda y se reintenta.
 import { leer, poner } from "./almacen.js";
 import { pedir, SinRed } from "./red.js";
 

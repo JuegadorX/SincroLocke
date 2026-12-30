@@ -21,7 +21,7 @@ export function exportar(equipo, muertos, T, S, gen) {
     const mote = m.mote.replace(/[|@()[\],\n\r]/g, "").trim().slice(0, 18);
     const objeto = m.objeto ? S.objetos[m.objeto] : "";
     if (m.objeto && !objeto) avisos.push(`${nombre(m)} lleva ${T.objetos[m.objeto] || "un objeto"}, que no existe en Showdown: va sin objeto.`);
-    if (m.movs.some(x => POR_AMISTAD.includes(x)) && m.amistad === undefined) avisos.push(`Ajusta a mano la felicidad de ${nombre(m)}: sus movimientos dependen de ella y su lanzador es antiguo.`);
+    if (m.movs.some(x => POR_AMISTAD.includes(x)) && m.amistad === undefined) avisos.push(`Ajusta a mano la felicidad de ${nombre(m)}: sus movimientos dependen de ella y aún no se sabe.`);
     if (gen >= 6 && S.hada.includes(m.especie)) avisos.push(`${nombre(m)} será de tipo Hada en Showdown, y en vuestro juego no lo es.`);
     if (gen >= 6) for (const x of m.movs) if (S.movHada.includes(x)) avisos.push(`${T.movimientos[x]} (${nombre(m)}) será de tipo Hada en Showdown.`);
     const ev = reparto(m.evs, 0), iv = reparto(m.ivs, 31);

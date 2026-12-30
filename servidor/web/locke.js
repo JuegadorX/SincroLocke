@@ -119,12 +119,53 @@ function tarjetaMon(u, m) {
     h("span.nombre", {}, m.huevo ? "Huevo" : m.mote || especie(m.especie)), h("span.suave.num", {}, f ? "Muerto" : `Nv. ${m.nivel}`), barra);
 }
 
+// --- amistad y belleza ---
+const AMIGOS = 220, SESION = 32;                       // con cuánta amistad se evoluciona, y la belleza que da cada corte de pelo o masaje
+/** Una barra de 0 a 255, con la marca de lo que hace falta para evolucionar. */
+function lazo(nombre, x, hace, como, ayuda) {
+  const relleno = h("i", {}), marca = hace && h("span.marca", {}), listo = hace && x >= hace;
+  relleno.style.width = x / 2.55 + "%";
+  if (marca) marca.style.left = hace / 2.55 + "%";
+  return h("div.lazo" + (listo ? ".listo" : ""), {}, h("b", {}, nombre), h("span.num", {}, listo ? x : `${x} de ${hace || 255}`), h("span.vida", { "aria-hidden": "true" }, relleno, marca),
+    hace && h("small", {}, listo ? `Ya puede evolucionar: ${como}.` : `Le faltan ${hace - x} para evolucionar ${como}.${ayuda ? " " + ayuda(hace - x) : ""}`));
+}
+function lazos(m, evos) {
+  const como = l => l.map(e => ({ 2: "de día", 3: "de noche" })[e[0]]).filter(Boolean).join(" o "), amigo = evos.filter(e => e[0] <= 3), guapo = evos.find(e => e[0] === 15);
+  const viejo = t => h("p.suave", {}, `Evoluciona con ${t}. Se verá en cuanto vuelva a jugar.`);
+  return [m.amistad !== undefined ? lazo("Amistad", m.amistad, amigo.length > 0 && AMIGOS, ["al subir de nivel", como(amigo)].filter(Boolean).join(", ")) : amigo.length > 0 && viejo("amistad"),
+    guapo && (m.belleza === undefined ? viejo("belleza") : lazo("Belleza", m.belleza, guapo[1], "al subir de nivel", n => `Sube ${SESION} con cada corte de pelo en el subterráneo de Ciudad Trigal o masaje de la hermana de Azul en Pueblo Paleta (de 15:00 a 16:00): ${n > SESION ? `le quedan ${Math.ceil(n / SESION)}` : "le queda uno"}.`))].filter(Boolean);
+}
+
+let enFicha = null;                                    // el Pokémon que se está mirando: { u, uid, fijo, nodo, pon }
+const fijoDe = (u, m) => JSON.stringify([m.especie, m.forma, m.nivel, m.mote, m.movs, m.objeto, m.habilidad, m.huevo, !!muerto(u, m.uid)]);
+/** Con cada novedad, la ficha abierta se pone al día. Si solo cambian los números no se rehace: no se pierde por dónde se iba. */
+function repasarFicha() {
+  if (!ficha.open || !enFicha?.nodo.isConnected) return;
+  const { u, uid, fijo, pon } = enFicha, m = datos.jugadores.find(j => j.id === u)?.estado?.equipo.find(x => x.uid === uid);
+  if (!m) return;
+  if (fijoDe(u, m) === fijo) return pon(m);
+  const y = ficha.scrollTop, alto = ficha.firstChild.offsetHeight + "px";
+  verFicha(u, m);
+  const nueva = ficha.firstChild.style;                 // nace más corta: guarda el alto hasta que llegan los textos
+  nueva.minHeight = alto; ficha.scrollTop = y;
+  Promise.allSettled([saber(u), pideMon(u, m)]).then(() => setTimeout(() => nueva.minHeight = ""));
+}
+
 function verFicha(u, m) {
   const f = muerto(u, m.uid), d = (t, x) => [h("dt", {}, t), h("dd", {}, x)];
   const est = ["PS", "Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."];
   const barra = x => { const i = h("i", {}); i.style.width = x / 31 * 100 + "%"; return h("span.vida" + (x < 11 ? ".poca" : x < 21 ? ".media" : ""), { "aria-hidden": "true" }, i); };
-  const tiene = est.map(() => h("td", {}, h("b", {}, "—")));
-  if (!m.huevo) pideMon(u, m).then(r => r.estadisticas?.forEach((x, i) => tiene[i].replaceChildren(h("b", {}, x))), () => {});
+  const tiene = est.map(() => h("td", {}, h("b", {}, "—"))), evs = est.map(() => h("td", {})), ps = h("dd", {}), unidos = h("div.lazos", {});
+  let ahora = null;
+  const pon = m => {
+    ahora = m;
+    ps.textContent = `${m.ps} de ${m.ps_max}`; m.evs.forEach((x, i) => evs[i].textContent = x);
+    if (m.huevo) return;
+    const enlaza = r => unidos.replaceChildren(...lazos(m, !f && r?.familia.find(x => x.especie === m.especie)?.evos || []));
+    if (!unidos.firstChild) enlaza();
+    pideMon(u, m).then(r => { if (ahora !== m) return; enlaza(r); r.estadisticas?.forEach((x, i) => tiene[i].replaceChildren(h("b", {}, x))); }, () => enlaza());
+  };
+  pon(m);
   const habil = h("small", {}), movs = h("ul.movs", { "aria-label": "Movimientos" }, m.movs.map(x => h("li", {}, h("b", {}, T.movimientos[x] || "—"))));
   saber(u).then(s => {
     habil.textContent = s.habilidades[m.habilidad] || "";
@@ -134,14 +175,15 @@ function verFicha(u, m) {
     h("div.retrato", {}, sprite(m.especie, !!f, m.shiny), h("div", {}, h("h2", {}, m.mote || especie(m.especie)),
       h("p.suave", {}, `${especie(m.especie)}, nivel ${m.nivel}${["♂", "♀", ""][m.genero] ? " " + ["♂", "♀"][m.genero] : ""}${m.shiny ? ", variocolor" : ""}`),
       f && h("p.error", {}, `Murió en ${lugar(f.lugar)}`))),
-    h("dl", {}, m.ps_max !== undefined && d("PS", `${m.ps} de ${m.ps_max}`), d("Naturaleza", [T.naturalezas[m.naturaleza], h("small", {}, queNaturaleza(m.naturaleza))]), d("Habilidad", [T.habilidades[m.habilidad] || "—", habil]),
-      d("Objeto", m.objeto ? T.objetos[m.objeto] || "—" : "Ninguno"),       d("Conseguido en", `${lugar(m.lugar)}${m.nivel_captura ? `, a nivel ${m.nivel_captura}` : ""}`)),
-    movs,
+    h("dl", {}, m.ps_max !== undefined && [h("dt", {}, "PS"), ps], d("Naturaleza", [T.naturalezas[m.naturaleza], h("small", {}, queNaturaleza(m.naturaleza))]), d("Habilidad", [T.habilidades[m.habilidad] || "—", habil]),
+      d("Objeto", m.objeto ? T.objetos[m.objeto] || "—" : "Ninguno"), d("Conseguido en", `${lugar(m.lugar)}${m.nivel_captura ? `, a nivel ${m.nivel_captura}` : ""}`)),
+    unidos, movs,
     h("table.num.ivs", {}, h("thead", {}, h("tr", {}, h("th", {}), h("th", {}, "Tiene"), h("th", { colSpan: 2 }, "IV"), h("th", {}, "EV"))),
-      h("tbody", {}, est.map((n, i) => h("tr", {}, h("th", { scope: "row" }, n), tiene[i], h("td", {}, m.ivs[i]), h("td", {}, barra(m.ivs[i])), h("td", {}, m.evs[i]))))),
+      h("tbody", {}, est.map((n, i) => h("tr", {}, h("th", { scope: "row" }, n), tiene[i], h("td", {}, m.ivs[i]), h("td", {}, barra(m.ivs[i])), evs[i])))),
     !m.huevo && aprende(u, m),
     h("button", { onclick: () => ficha.close() }, "Cerrar")));
-  ficha.showModal();
+  enFicha = { u, uid: m.uid, fijo: fijoDe(u, m), nodo: unidos, pon };
+  if (!ficha.open) ficha.showModal();
   ficha.scrollTop = 0;
 }
 
@@ -185,7 +227,8 @@ function tarjetaJugador(j) {
     h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"))),
     h("div", {}, topeDe(e), !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada")),
     h("div.equipo", {}, [...Array(6)].map((_, i) => equipo[i] ? tarjetaMon(j.id, equipo[i]) : h("div.mon.vacio", {}))),
-    h("div.fila.botones", {}, h("button.directo-ya" + (j.en_directo ? ".principal" : ""), { disabled: !j.en_directo, onclick: () => directo.abrir(j) }, "Ver en directo"),
+    h("div.fila.botones", {}, directo.viendo(j.id) ? h("button.directo-ya", { onclick: () => directo.cerrar(j.id) }, "Dejar de ver")
+      : h("button.directo-ya" + (j.en_directo ? ".principal" : ""), { disabled: !j.en_directo || directo.lleno(), title: directo.lleno() ? "Ya ves cuatro a la vez: cierra una" : "", onclick: () => directo.abrir(j) }, "Ver en directo"),
       h("button", { disabled: !j.estado, onclick: () => { pestana = "cajas"; cajasDe = j.id; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, "Cajas"),
       h("button", { title: "Exportar a Showdown", disabled: !equipo.length, onclick: () => verShowdown(j).catch(x => alert(x.message)) }, "Showdown")));
 }
@@ -304,11 +347,11 @@ const FRASE = {
   anulado: d => `tenía anotad${d.que === "muerte" ? "a una muerte" : "o un encuentro"} (${especie(d.especie)}, ${lugar(d.lugar)}) que ${d.por} ha anulado: ${d.motivo}`,
   revisado: d => `tenía un aviso que ${d.por} ha dado por revisado: ${d.motivo}`,
   aviso_atras: d => `ha vuelto atrás en el tiempo: de ${reloj(d.de)} a ${reloj(d.a)}. Ha cargado un estado o una partida anterior`,
-  aviso_hueco: d => `ha jugado ${Math.round((d.a - d.de) / 60)} min sin el lanzador abierto`,
+  aviso_hueco: d => `ha jugado ${Math.round((d.a - d.de) / 60)} min por fuera de Sincrolocke`,
   aviso_otra_partida: d => `ha cambiado a otra partida distinta (${d.nombre})`,
   aviso_muerto_usado: d => `ha sacado a combatir a ${d.mote || especie(d.especie)}, que estaba muerto`,
   aviso_captura_extra: d => `ha capturado en ${lugar(d.lugar)} un Pokémon que no era el primero`,
-  medalla: d => `gana la Medalla ${T.topes[d.medalla].medalla} contra ${T.topes[d.medalla].lider}. ` + (d.maximo === null ? "No se ha podido comprobar el nivel de su equipo: necesita el lanzador nuevo o jugó por fuera"
+  medalla: d => `gana la Medalla ${T.topes[d.medalla].medalla} contra ${T.topes[d.medalla].lider}. ` + (d.maximo === null ? "No se ha podido comprobar el nivel de su equipo: jugó por fuera"
     : d.maximo > d.tope ? `Entró con uno de nivel ${d.maximo} y el máximo era ${d.tope}` : `Entró con el equipo a nivel ${d.maximo} como mucho, dentro del máximo (${d.tope})`),
   aviso_nivel: d => `se ha pasado del nivel máximo de ${T.topes[d.medalla].lider} (${d.tope}). Antes del combate llevaba a ${d.mons.map(m => `${m.mote || especie(m.especie)} a nivel ${m.nivel}`).join(", ")}`,
   intercambio: d => `y ${quien(d.con)} han hecho un intercambio: da a ${unMon(d.da)} y recibe a ${unMon(d.recibe)}`,
@@ -316,7 +359,7 @@ const FRASE = {
   torneo: d => `organiza un torneo de Showdown con ${d.jugadores} jugadores`,
   torneo_gana: d => `gana el torneo de Showdown, con ${d.jugadores} jugadores. En la final vence a ${quien(d.contra)}`,
   torneo_cancelado: () => "cancela el torneo de Showdown que estaba en marcha",
-  aviso_trucos: () => "tiene activados los trucos de melonDS",
+  aviso_trucos: () => "tiene activados los trucos del emulador",
 };
 const aclarado = x => datos.historial.find(y => (y.tipo === "repetido" || y.tipo === "revisado") && y.datos.aviso === x.id);
 const esAviso = x => x.tipo.startsWith("aviso_") && !aclarado(x);
@@ -372,8 +415,7 @@ function pintarLocke() {
   const lado = zona.querySelector(".jugadores")?.scrollLeft || 0;       // en el móvil se pasan de lado a lado: que no salte al actualizarse
   zona.replaceChildren(
     ...[!datos.locke.comun && !datos.locke.roms && h("p.panel.error", {}, "A este locke le falta la ROM. El administrador puede subirla desde la lista de lockes."),
-    datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores."),
-    datos.jugadores.some(j => j.conectado && !j.en_directo) && h("small", {}, "En directo solo se ve a quien juega desde el navegador o el móvil.")].filter(Boolean));
+    datos.jugadores.length ? h("div.jugadores", {}, datos.jugadores.map(tarjetaJugador)) : h("p.panel.vacia", {}, "Este locke todavía no tiene jugadores.")].filter(Boolean));
   if (lado) zona.querySelector(".jugadores")?.scrollTo({ left: lado, behavior: "instant" });
   const x = pestanas.scrollLeft;
   pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, PENDIENTE[k]?.() > 0 && h("span.cuenta", { "aria-label": `${PENDIENTE[k]()} por contestar` }, PENDIENTE[k]()))));
@@ -382,11 +424,17 @@ function pintarLocke() {
   hoja.replaceChildren(PESTANAS[pestana][1]());
   chat.hidden = false;
   pintarChat();
+  repasarFicha();
 }
 
-const portada = h("div.portada"), zona = h("div.locke"), pestanas = h("div.pestanas", { role: "tablist" }), hoja = h("div.hoja"), directo = visor(h, { id, cabeceras });
+const portada = h("div.portada"), zona = h("div.locke"), pestanas = h("div.pestanas", { role: "tablist" }), hoja = h("div.hoja"), directo = visor(h, { id, cabeceras, alCambiar: n => {
+  if (cerrada) return;
+  if (n > 1) { if (portada.nextSibling !== directo.nodo) portada.after(directo.nodo); }        // con varias hace falta todo el ancho
+  else if (lateral.firstChild !== directo.nodo) lateral.prepend(directo.nodo);
+  pintarLocke();
+} }), lateral = h("div.lateral", {}, directo.nodo, chat);
 let puesta = pestana;
-const nodo = h("div.locke.todo", {}, portada, zona, h("div.lateral", {}, directo.nodo, chat), h("div.locke.resto", {}, pestanas, hoja), ficha);
+const nodo = h("div.locke.todo", {}, portada, zona, lateral, h("div.locke.resto", {}, pestanas, hoja), ficha);
 chat.hidden = true;
 let espera = null, pedido = false, cerrada = false;
 async function cargar() { const d = await api("/lockes/" + id); if (!cerrada) { datos = d; pintarLocke(); } }

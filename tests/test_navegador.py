@@ -1,10 +1,22 @@
-"""La página para jugar lleva su propio lector en JavaScript: aquí se comprueba que ve lo mismo que el del lanzador."""
-import base64, json, os, random, shutil, struct, subprocess, sys
+"""La app para jugar, con Node: que lee bien la memoria del juego, que cuenta los sucesos que son y que elige bien la partida."""
+import base64, binascii, json, os, random, shutil, struct, subprocess, zlib
 
 import pytest
 
+import lector
+
 WEB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "servidor", "web", "jugar")
-pytestmark = pytest.mark.skipif(sys.platform != "win32" or not shutil.which("node"), reason="necesita Windows y Node")
+pytestmark = pytest.mark.skipif(not shutil.which("node"), reason="necesita Node")
+
+
+def node(guion, modulo, *args, entrada=None):
+    """Lo que imprime en JSON un guion que recibe la dirección de uno de los módulos de la app."""
+    r = subprocess.run(["node", "--input-type=module", "-e", guion, "file:///" + os.path.join(WEB, *modulo.split("/")).replace("\\", "/").lstrip("/"), *args],
+                       input=json.dumps(entrada), capture_output=True, text=True, encoding="utf8", timeout=60)
+    assert r.returncode == 0, r.stderr[-900:]
+    return json.loads(r.stdout)
+
+
 
 GUION = """
 import { readFileSync } from "node:fs";
@@ -23,23 +35,22 @@ console.log(JSON.stringify({ sal, exp }));
 
 
 def mon(az, pid=None, especie=None, ps=None, corto=False):
-    from cliente.lector import ORDEN, cifrar
     pid = az.getrandbits(32) if pid is None else pid
     especie = especie or az.randint(1, 493)
     letras = [az.randint(0x100, 0x1E0) for _ in range(az.randint(0, 10))] + [0xFFFF]
-    a = struct.pack("<HHIIBBBB6B", especie, az.randint(0, 500), az.getrandbits(32), az.randint(0, 1250000), az.randint(0, 255), az.randint(0, 123), 0, 7, *az.randbytes(6)) + bytes(10)
+    a = struct.pack("<HHIIBBBB6B", especie, az.randint(0, 500), az.getrandbits(32), az.randint(0, 1250000), az.randint(0, 255), az.randint(0, 123), 0, 7, *az.randbytes(6)) + az.randbytes(6) + bytes(4)
     b = struct.pack("<4H", *(az.choice((0, az.randint(1, 467))) for _ in range(4))) + bytes(8) + struct.pack("<I", az.getrandbits(32) & (0xFFFFFFFF if corto else 0xBFFFFFFF)) + bytes(4) + bytes([az.randint(0, 255)]) + bytes(5) + struct.pack("<H", az.randint(0, 300))
     bloques = [a, b, struct.pack("<16H", *(letras + [0] * 16)[:16]), az.randbytes(32)]
-    o = ORDEN[(pid >> 13 & 31) % 24]
+    o = lector.ORDEN[(pid >> 13 & 31) % 24]
     c = b"".join(bloques[o.index(i)] for i in range(4))
     suma = sum(struct.unpack("<64H", c)) & 0xFFFF
-    r = struct.pack("<IHH", pid, 0, suma) + cifrar(c, suma)
+    r = struct.pack("<IHH", pid, 0, suma) + lector.cifrar(c, suma)
     if corto:
         return r
     p = bytearray(100)
     maximo = az.randint(1, 700)
     struct.pack_into("<IBBHH", p, 0, az.getrandbits(8), az.randint(1, 100), 0, az.randint(1, maximo) if ps is None else ps, maximo)
-    return r + cifrar(bytes(p), pid)
+    return r + lector.cifrar(bytes(p), pid)
 
 
 def equipo(mons):
@@ -96,8 +107,6 @@ class Consola:
 
 @pytest.mark.parametrize("semilla", range(3))
 def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
-    from cliente import rom
-    from cliente.lector import Partida, Vigilante
     az = random.Random(semilla)
     c, fotos = Consola(az), []
     foto = lambda: fotos.append(bytes(c.r))
@@ -118,8 +127,8 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
         def regiones(self): yield 0, len(self.r)
     m = Memoria()
     m.r = fotos[0]
-    p = Partida(m, [i % 7 for i in range(494)])
-    v, espero = Vigilante(p), []
+    p = lector.Partida(m, [i % 7 for i in range(494)])
+    v, espero = lector.Vigilante(p), []
     for m.r in fotos:
         espero.append([*v.mirar(), p.cajas()])
     tipos = [s["tipo"] for e in espero for s in e[1]]
@@ -130,26 +139,121 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
         rutas.append(str(tmp_path / f"{i}.bin"))
         with open(rutas[-1], "wb") as g:
             g.write(f)
-    r = subprocess.run(["node", "--input-type=module", "-e", GUION, "file:///" + os.path.join(WEB, "lector.js").replace("\\", "/"), *rutas],
-                       capture_output=True, text=True, encoding="utf8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    d = json.loads(r.stdout)
+    d = node(GUION, "lector.js", *rutas)
     assert d["sal"] == json.loads(json.dumps(espero))
-    assert d["exp"] == [rom.nivel(c, e) for c in range(7) for e in range(0, 1700000, 9973)]
+    assert d["exp"] == [lector.nivel(c, e) for c in range(7) for e in range(0, 1700000, 9973)]
 
 
-def test_deciden_lo_mismo_con_que_partida_empezar():
-    from cliente.nube import decidir
-    casos = [(dict(hay=h, base=b, sucio=s), dict(version=4, partidas={k: dict(version=x, tiempo=r and r.get(k)) for k, x in p.items()}), t)
-             for r in (None, dict(sav=100, web=130, melonds=131), dict(sav=100, web=500), dict(web=5, melonds=5))
-             for h in (True, False) for b in (0, 4) for s in (True, False) for t in ("web", "melonds")
-             for p in ({}, dict(sav=4), dict(sav=2, web=4), dict(sav=3, web=2, melonds=4), dict(web=4, melonds=3), dict(sav=4, web=3))]
+def test_lee_un_pokemon_conocido():
+    a = struct.pack("<HHIIBBBB", 163, 0, 7, 8, 70, 15, 0, 7) + bytes(7) + b"\x4d" + bytes(8)             # 70 de amistad y 77 de belleza
+    bloques = [a, struct.pack("<4H", 33, 0, 0, 0) + bytes(22) + struct.pack("<H", 177), struct.pack("<11H", 0x132, 0x139, 0xFFFF, *[0] * 8) + bytes(10), bytes(32)]
+    casos = []
+    for pid in range(0, 1 << 18, 1 << 13):
+        o = lector.ORDEN[(pid >> 13 & 31) % 24]
+        c = b"".join(bloques[o.index(i)] for i in range(4))
+        suma = sum(struct.unpack("<64H", c)) & 0xFFFF
+        p = bytearray(100)
+        struct.pack_into("<IBBHH", p, 0, 0, 2, 0, 10, 14)
+        casos.append(struct.pack("<IHH", pid, 0, suma) + lector.cifrar(c, suma) + lector.cifrar(bytes(p), pid))
+    casos += [casos[0][:20] + bytes([casos[0][20] ^ 1]) + casos[0][21:], bytes(0xEC)]
+    guion = """import { readFileSync } from "fs"; const { pokemon } = await import(process.argv[1]);
+      console.log(JSON.stringify(JSON.parse(readFileSync(0, "utf8")).map(x => { const m = pokemon(new Uint8Array(Buffer.from(x, "base64"))); return m && [m.especie, m.mote, m.nivel, m.ps, m.ps_max, m.lugar, m.amistad, m.belleza]; })));"""
+    assert node(guion, "lector.js", entrada=[base64.b64encode(x).decode() for x in casos]) == [[163, "HO", 2, 10, 14, 177, 70, 77]] * 32 + [False, None]
+    assert [t[100] for t in lector.TABLA] == [1000000, 600000, 1640000, 1059860, 800000, 1250000] and (lector.nivel(3, 134), lector.nivel(3, 135)) == (4, 5)
+
+
+VIGILA = """
+import assert from "node:assert/strict"; const { Vigilante } = await import(process.argv[1]);
+const mon = (uid, especie, nivel = 2) => ({ uid, especie, mote: "HO", nivel, ps: 10, ps_max: 14, huevo: false }), a = mon("a", 152), riv = mon("b", 163);
+const nueva = () => ({ e: [a], c: null, k: [], t: 0, m: 0, jugador() { return { nombre: "A", entrenador: 1, dinero: 0, medallas: this.m, tiempo: this.t }; }, mapa: () => 33, bolas: () => 5, equipo() { return this.e; }, cajas() { return this.k; }, combate() { return this.c; } });
+{ const p = nueva(), v = new Vigilante(p), da = (...x) => assert.deepEqual(x.map(() => v.mirar()[1].map(s => s.tipo)), x);
+  da([]);
+  p.c = { clase: 0, mio: [a], rival: [riv], activos: [a], enfrente: 163 }; da([], ["encuentro", "activo"], []);
+  p.c = { ...p.c, mio: [{ ...a, ps: 0 }] }; da(["muerte"], []);
+  p.c = null; p.k = [{ mons: [riv] }]; da(["captura"], []);
+  p.t = 50; da([]); p.t = 49; da(["atras"], []); }
+{ const p = nueva(); p.e = [{ ...a, nivel: 13 }, { ...a, uid: "c", huevo: true }];       // el nivel que cuenta es el de antes del combate
+  let v = new Vigilante(p); const pasa = (n = 1) => Array.from({ length: n }, () => v.mirar()[1]).flat().filter(s => s.tipo === "medalla"), niveles = l => l.map(s => [s.medalla, s.equipo.map(m => m.nivel)]);
+  pasa(30); const pelea = { clase: 1, mio: [a], rival: [riv], activos: [a], enfrente: 163 };
+  p.c = pelea; pasa(30); p.e = [{ ...a, nivel: 15 }];                                   // el juego apunta la subida un instante antes de cerrar el combate
+  for (const c of [pelea, null, pelea, null]) { p.c = c; assert.deepEqual(pasa(), []); }        // y la estructura del combate parpadea
+  pasa(10); v = new Vigilante(p, JSON.parse(JSON.stringify(v.memoria())));              // se cierra y se sigue justo antes de recibir la medalla
+  p.m = 1; const e = v.mirar(); assert.equal(e[0].medallas, 0); assert.deepEqual(e[1], []);
+  assert.deepEqual(niveles(pasa()), [[0, [13]]]); assert.deepEqual(pasa(5), []);
+  pasa(20); p.c = pelea; pasa(3); p.c = null; p.m = 3; assert.deepEqual(niveles(pasa(3)), [[1, [15]]]);       // otro combate: ahora sí cuentan los niveles nuevos
+  p.m = 0xFF; assert.deepEqual(pasa(3), []); }                                          // varias de golpe: es otra partida cargada, no un combate
+console.log("true");
+"""
+
+
+def test_vigilante():
+    assert node(VIGILA, "lector.js")
+
+
+def test_con_que_partida_se_empieza():
+    l = lambda hay=True, base=0, sucio=False: dict(hay=hay, base=base, sucio=sucio)
+    r = lambda version=0, **p: dict(version=version, partidas={k: dict(version=x) for k, x in p.items()})
+    casos = [((l(), r()), dict(que="local")), ((l(base=4, sucio=True), r(4, sav=1, web=4)), dict(que="local")),
+             ((l(False), r(4, sav=3, web=4)), dict(que="bajar", punto=True)), ((l(False, 4), r(4, sav=4)), dict(que="bajar", punto=False)),
+             ((l(base=2), r(5, sav=5, web=4)), dict(que="bajar", punto=False)), ((l(base=2, sucio=True), r(5, sav=5)), dict(que="conflicto", punto=False)),
+             ((l(base=2, sucio=True), r(5, web=5)), dict(que="conflicto", punto=True))]
     guion = "import { readFileSync } from 'fs'; const { decidir } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(c => decidir(...c))));"
-    r = subprocess.run(["node", "--input-type=module", "-e", guion, "file:///" + os.path.join(WEB, "nube.js").replace("\\", "/")],
-                       input=json.dumps(casos),
-                       capture_output=True, text=True, encoding="utf8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == [decidir(*c) for c in casos]
+    assert node(guion, "nube.js", entrada=[c for c, _ in casos]) == [x for _, x in casos]
+
+
+def partida(entrenador=7, tiempo=60, numero=1, hueco=0):
+    """Un .sav como los que escribe HeartGold, con lo justo para reconocerlo."""
+    b = bytearray(0xF628)
+    struct.pack_into("<IHBB", b, 0x74, entrenador, 0, 0, 0)
+    struct.pack_into("<HBB", b, 0x86, tiempo // 3600, tiempo // 60 % 60, tiempo % 60)
+    struct.pack_into("<IIIHH", b, 0xF618, numero, 0xF628, 0x20060623, 0, binascii.crc_hqx(bytes(b[:0xF618]), 0xFFFF))
+    d = bytearray(b"\xff" * 512 * 1024)
+    d[hueco:hueco + len(b)] = b
+    return bytes(d)
+
+
+def test_lee_lo_guardado_dentro_del_juego():
+    dos = bytearray(partida(9, 100, 4))
+    dos[0x40000:0x40000 + 0xF628] = partida(9, 200, 5)[:0xF628]
+    rota = bytearray(dos)
+    rota[0x40000 + 0x500] ^= 1                              # a medio escribir: vale la copia anterior
+    savs = [partida(3000000000, 3725, 2, 0x40000), partida(5, 77), bytes(dos), bytes(rota), b"\xff" * 524288]
+    guion = """import { readFileSync } from 'fs'; const { leerPartida } = await import(process.argv[1]);
+      console.log(JSON.stringify([null, ...JSON.parse(readFileSync(0, 'utf8'))].map(s => { const r = leerPartida(s && new Uint8Array(Buffer.from(s, 'base64'))); return [r.id, r.tiempo]; })));"""
+    assert node(guion, "nube.js", entrada=[base64.b64encode(s).decode() for s in savs]) == [[None, None], [3000000000, 3725], [5, 77], [9, 200], [9, 100], [None, None]]
+
+
+def test_gana_la_mas_nueva_pero_no_una_empezada_por_error():
+    p = lambda id=1, tiempo=401, t=100, nunca=False: dict(id=id, tiempo=tiempo, t=t, nunca=nunca)
+    casos = [((p(t=200), p(t=100)), True), ((p(t=100), p(t=200)), False),
+             ((p(nunca=True, t=1), p(None, 900, 200)), True),               # la de siempre, contra una nueva sin guardar
+             ((p(nunca=True, t=1), p(2, 900, 200)), True),                  # ... o recién guardada
+             ((p(nunca=True, t=1), p(2, 36000, 200)), False),               # pero no contra una de diez horas
+             ((p(None, 900, 200), p(1, 401, 100)), False), ((p(None, 9000, 1), p(1, 401, 100)), True),
+             ((p(2, t=200), p(1, 90000, 100)), True)]                       # ha vuelto a empezar a propósito
+    guion = "import { readFileSync } from 'fs'; const { ganaLocal } = await import(process.argv[1]); console.log(JSON.stringify(JSON.parse(readFileSync(0, 'utf8')).map(c => ganaLocal(...c))));"
+    assert node(guion, "nube.js", entrada=[c for c, _ in casos]) == [x for _, x in casos]
+
+
+def test_autoguardado_del_servidor():
+    guion = """const { desempaquetar, empaquetar } = await import(process.argv[1]); const datos = new Uint8Array(5000).fill(120), r = desempaquetar(empaquetar({ sha: "a", tiempo: 3, datos }));
+      console.log(JSON.stringify([r.sha, r.tiempo, Buffer.compare(r.datos, datos)]));"""
+    assert node(guion, "nube.js") == ["a", 3, 0]
+
+
+def test_parche_malicioso():
+    base = b"abcdefgh" * 100
+
+    def hacer(ops, lit=b""):
+        return b"SLKP1\n" + zlib.compress(struct.pack("<I", len(ops)) + b"".join(struct.pack("<3I", *o) for o in ops) + lit, wbits=31)
+    bueno, fin = hacer([(8, 16, 3)], b"XYZ"), base[8:24] + b"XYZ"
+    casos = [(bueno, len(fin)), (hacer([(790, 100, 0)]), 100), (hacer([(0, 0, 50)], b"x"), 50), (hacer([(0, 800, 0)] * 50), 800), (bueno[:-9], 19), (b"", 1),
+             (b"SLKP1\n" + zlib.compress(struct.pack("<I", 2**31), wbits=31), 10), (bueno, 0), (bueno, 20)]
+    guion = """import { readFileSync } from 'fs'; const { aplicar } = await import(process.argv[1]), b = x => new Uint8Array(Buffer.from(x, 'base64')), [base, casos] = JSON.parse(readFileSync(0, 'utf8')), r = [];
+      for (const [p, t] of casos) r.push(await aplicar(b(base), b(p), t).then(x => Buffer.from(x).toString('latin1'), e => e.message));
+      console.log(JSON.stringify(r));"""
+    b64 = lambda x: base64.b64encode(x).decode()
+    assert node(guion, "preparar.js", entrada=[b64(base), [(b64(p), t) for p, t in casos]]) == [fin.decode()] + ["El parche del locke está dañado."] * 8
 
 
 def test_el_emulador_no_lleva_rutas_de_quien_lo_compila():
@@ -157,22 +261,6 @@ def test_el_emulador_no_lleva_rutas_de_quien_lo_compila():
         with open(os.path.join(WEB, "emu", f), "rb") as g:
             d = g.read().lower().replace(b"/home/web_user", b"")      # la carpeta ficticia de Emscripten
         assert not any(x in d for x in (b":/users/", b":\\users\\", b"/home/", b"scratchpad")), f
-
-
-def test_eligen_igual_la_partida_que_gana():
-    from cliente.nube import gana_local, leer_partida
-    from test_cliente import partida
-    casos = [(dict(id=a, tiempo=x, t=t, nunca=n), dict(id=b, tiempo=y, t=50)) for a in (None, 1, 2) for b in (None, 1) for x in (None, 400, 9000)
-             for y in (0, 900, 2200, 90000) for t in (49, 50, 51) for n in (True, False)]
-    guion = """import { readFileSync } from 'fs'; const { ganaLocal, leerPartida } = await import(process.argv[1]); const x = JSON.parse(readFileSync(0, 'utf8'));
-      console.log(JSON.stringify([x.casos.map(c => ganaLocal(...c)), x.savs.map(s => { const r = leerPartida(new Uint8Array(Buffer.from(s, 'base64'))); return [r.id, r.tiempo]; })]));"""
-    rota = bytearray(partida(5, 77))
-    rota[9] ^= 1
-    savs = [partida(3000000000, 3725, 2, 0x40000), partida(5, 77), bytes(rota), b"\xff" * 524288]
-    r = subprocess.run(["node", "--input-type=module", "-e", guion, "file:///" + os.path.join(WEB, "nube.js").replace("\\", "/")], capture_output=True, text=True, encoding="utf8", timeout=60,
-                       input=json.dumps(dict(casos=casos, savs=[base64.b64encode(s).decode() for s in savs])))
-    assert r.returncode == 0, r.stderr
-    assert json.loads(r.stdout) == [[gana_local(*c) for c in casos], [list(leer_partida(s)) for s in savs]]
 
 
 RECORTADA = """
@@ -190,7 +278,4 @@ console.log(JSON.stringify([...M.HEAPU8.subarray(r + 0x1DC, r + 0x200)]));
 
 def test_leer_pasado_el_final_de_la_rom():
     """El randomizador recorta la ROM y el juego lee en bloques de 512 bytes: lo que falta es 0xFF, no un cierre."""
-    ds = "file:///" + os.path.join(WEB, "emu", "ds.js").replace("\\", "/")
-    r = subprocess.run(["node", "--input-type=module", "-e", RECORTADA, ds], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr[-600:]
-    assert json.loads(r.stdout) == [7] * 4 + [0xFF] * 32
+    assert node(RECORTADA, "emu/ds.js") == [7] * 4 + [0xFF] * 32

@@ -1,5 +1,6 @@
 // Una partida en marcha: emulador, pantallas, sonido, guardado y vigilancia.
 import { borrar, cargarRom, leer, poner } from "./almacen.js";
+import { ajustes } from "./botones.js";
 import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
@@ -12,8 +13,8 @@ const VERSION = 1;                                    // súbela si cambia el em
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, pregunta, alAcelerar, alMirar, alChat }) {
-    Object.assign(this, { locke, clave, avisa, para, pregunta, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat }) {
+    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
@@ -28,7 +29,7 @@ export class Juego {
     const ficha = await leer("rom/" + this.clave);
     this.sha = ficha.sha; this.valen = [this.sha, ...(this.locke.antes || "").split(",")];      // también los puntos de ROM anteriores compatibles
     avisa("Buscando tu partida…");
-    if (!await this.elegirPartida(avisa)) return false;
+    await this.elegirPartida(avisa);
     avisa("Abriendo el emulador…");
     const [{ default: DS }] = await Promise.all([import("./emu/ds.js"), this.altavoz()]);
     const M = this.M = await DS({ print() {}, printErr() {} });
@@ -51,17 +52,15 @@ export class Juego {
     if (this.nube.local.sucio) this.subirTodo();
     this.seguir();
     this.emision.ciclo();
-    return true;
   }
 
   // --- partida sincronizada ---
-  /** Deja en el dispositivo la partida con la que se va a jugar. Devuelve false si el jugador prefiere no seguir. */
+  /** Deja en el dispositivo la partida con la que se va a jugar. */
   async elegirPartida(avisa) {
     const k = this.clave, [sav, punto] = [await leer("sav/" + k), await leer("punto/" + k)];
-    const hay = !!(sav || punto), r = await this.nube.abrir(hay), d = decidir(r.local, r, "web"), P = Object.values(r.partidas);
+    const hay = !!(sav || punto), r = await this.nube.abrir(hay), d = decidir(r.local, r), P = Object.values(r.partidas);
     this.envio.turno = r.turno;
-    if (r.local.elegida) { await this.nube.apunta({ base: r.version, sucio: true, elegida: false }); return true; }      // la ha recuperado a mano
-    if (!hay && !P.length && r.jugado > 60 && !await this.pregunta({ jugado: r.jugado })) return false;
+    if (r.local.elegida) { await this.nube.apunta({ base: r.version, sucio: true, elegida: false }); return; }      // la ha recuperado a mano
     let s = null;
     if (d.que === "conflicto") {
       s = r.partidas.sav ? await this.nube.baja("sav") : null;
@@ -69,10 +68,9 @@ export class Juego {
       if (ganaLocal({ id: aqui.id, tiempo: Math.max(aqui.tiempo || 0, punto?.tiempo || 0), nunca: !r.local.base, t: r.local.t || 0 }, alli)) {
         if (s && alli.id !== aqui.id) await poner("previa/" + k, { sav: s.buffer, t: alli.t, tiempo: alli.tiempo });
         await this.nube.apunta({ base: r.version, sucio: true });
-        return true;
+        return;
       }
-    } else if (d.que === "local") return true;
-    if (d.sin_guardar && !await this.pregunta({ remoto: r.partidas[d.punto ? "web" : "sav"], otro: r.partidas.melonds })) return false;
+    } else if (d.que === "local") return;
     avisa("Descargando tu partida…");
     s ||= r.partidas.sav ? await this.nube.baja("sav") : null;
     if (hay && (d.que === "conflicto" || leerPartida(s).id !== leerPartida(sav && new Uint8Array(sav)).id))      // la que había aquí se puede recuperar
@@ -82,7 +80,6 @@ export class Juego {
     await (s ? poner("sav/" + k, s.buffer) : borrar("sav/" + k));
     await (p ? poner("punto/" + k, { ...p, gz: true, intentos: 0 }) : borrar("punto/" + k));
     await this.nube.apunta({ base: r.version, sucio: false });
-    return true;
   }
 
   async subirTodo() {
@@ -98,7 +95,8 @@ export class Juego {
       await this.audio.audioWorklet.addModule(new URL("./sonido.js", import.meta.url));
       this.cola = new AudioWorkletNode(this.audio, "sonido", { numberOfInputs: 0, outputChannelCount: [2] });
       this.cola.port.onmessage = e => { this.nivel = e.data; };
-      this.cola.connect(this.audio.destination);
+      this.volumen_ = this.audio.createGain(); this.volumen();
+      this.cola.connect(this.volumen_).connect(this.audio.destination);
     } catch { this.cola = null; }                     // sin sonido se puede jugar igual
   }
 
@@ -253,6 +251,9 @@ export class Juego {
     if (++this.n % 3 === 0) this.vigilar();
     if (this.n % 30 === 0) { this.mirarSav(); if (performance.now() - this.tPunto > CADA_PUNTO) this.autoguardar(); }
   }
+
+  /** Pone el volumen elegido. Al cuadrado: el oído nota así la barra más pareja. */
+  volumen() { this.volumen_?.gain.setTargetAtTime((ajustes.volumen / 100) ** 2, this.audio.currentTime, .02); }
 
   /** Acelerando sobran muestras: se cogen salteadas, según la velocidad real, para que el sonido no se corte ni se retrase. */
   sonido(s) {

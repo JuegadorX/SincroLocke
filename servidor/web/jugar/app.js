@@ -1,6 +1,6 @@
 // Para jugar desde el navegador en el móvil o en el ordenador. Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { borrar, borrarRom, leer, poner } from "./almacen.js";
-import { cargarBotones, colocarBotones, panelBotones, resumenTeclado } from "./botones.js";
+import { ajustes, cargarBotones, colocarBotones, guardar as guardarAjustes, panelBotones, resumenTeclado } from "./botones.js";
 import { Juego } from "./juego.js";
 import { pedir, Rechazado } from "./red.js";
 import { h, vistaLocke } from "/locke.js";
@@ -133,16 +133,16 @@ async function tarjeta(l) {
   if (ficha?.sha !== l.final_sha) {
     const fichero = h("input", { type: "file", hidden: true, onchange: () => fichero.files[0] && preparar(l, clave, fichero.files[0], estado, boton) });
     const boton = h("button.principal", { onclick: () => fichero.click() }, "Elegir mi HeartGold");
-    return h("section.panel.partida", {}, titulo, nueva && h("p.nota", {}, "Hay una versión nueva de tu ROM. Elige otra vez tu HeartGold: tu partida sigue donde la dejaste."), h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, h("small", {}, "¿Juegas con melonDS en Windows? Entonces no hace falta: ábrelo con el lanzador."), fichero, estado);
+    return h("section.panel.partida", {}, titulo, nueva && h("p.nota", {}, "Hay una versión nueva de tu ROM. Elige otra vez tu HeartGold: tu partida sigue donde la dejaste."), h("p", {}, "Elige tu HeartGold original (el .nds). No sale de este dispositivo: aquí se le aplican los cambios de tu locke."), boton, fichero, estado);
   }
   const importar = h("input", { type: "file", hidden: true, onchange: () => importar.files[0] && recuperar(clave, importar.files[0], !!sav, estado) }), previa = await leer("previa/" + clave);
   return h("section.panel.partida", {}, titulo,
     h("button.principal.grande", { onclick: () => jugar(l, clave) }, "Jugar"),
-    h("p.suave", {}, "Sigues por donde ibas, también si jugaste con el lanzador del ordenador. Se guarda sola cada minuto. Los de tu locke pueden ver tu pantalla en directo mientras juegas."),
+    h("p.suave", {}, "Sigues por donde ibas, también si jugaste en otro dispositivo. Se guarda sola cada minuto. Los de tu locke pueden ver tu pantalla en directo mientras juegas."),
     raton() && h("p.suave", {}, "Teclado: ", resumenTeclado(), " La pantalla de abajo va con el ratón. También vale un mando."),
     h("button", { onclick: () => mostrar(columna(panelBotones(h, { cerrar: () => pintar() }))) }, "Configurar botones"),
     h("details", {}, h("summary", {}, "Copias de seguridad"),
-      h("p.suave", {}, "No hacen falta para jugar: la partida se pasa sola de un dispositivo a otro. Si quieres traer una de fuera, es un archivo .sav. La del lanzador está en su carpeta: ", h("b", {}, `lockes\\${l.id}\\locke.sav`), "."),
+      h("p.suave", {}, "No hacen falta para jugar: la partida se pasa sola de un dispositivo a otro. Si quieres traer una de fuera, es un archivo .sav."),
       previa && h("button", { onclick: () => volverAPrevia(clave) }, `Volver a la partida anterior (${cuanto(previa)})`),
       h("div.fila", {}, h("button", { disabled: !sav, onclick: async () => { try { if (await exportar(clave, l.nombre, sav)) estado.textContent = "Copia hecha."; } catch (e) { estado.textContent = e.message; } } }, "Guardar una copia"),
         h("button", { onclick: () => importar.click() }, "Traer un .sav"))), importar, estado);
@@ -185,7 +185,7 @@ async function exportar(clave, nombre, datos) {
 }
 
 async function recuperar(clave, fichero, habia, estado) {
-  // Vale el .sav de melonDS (512 KB) y el .dsv de DeSmuME, que es lo mismo con una coletilla
+  // Vale un .sav de 512 KB y el .dsv de DeSmuME, que es lo mismo con una coletilla
   if (fichero.size !== SAV && fichero.size !== SAV + 122) { estado.className = "error"; estado.textContent = "Eso no es una partida de HeartGold (.sav de 512 KB)."; return; }
   const poner_ = async () => {
     await poner("sav/" + clave, await fichero.slice(0, SAV).arrayBuffer());
@@ -204,7 +204,16 @@ function jugar(l, clave) {
   const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), globo = h("span.nuevos", { hidden: true }), aviso = h("p.burbuja", { role: "status", hidden: true });
   const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", h("span.rotulo", {}, "Menú"), punto, ojo, globo);
   const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
-  const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido, h("button.fin", { onclick: () => j.listo && dejar() }, "Guardar y salir")), tecla("R", "r"),
+  const barras = [];
+  /** La barra de volumen. Hay una en el menú y, si caben, otra junto a él: van a la par. */
+  const volumen = i => {
+    const dibujo = h("span", { "aria-hidden": "true" }), b = h("input", { type: "range", min: 0, max: 100, step: 5, "aria-label": "Volumen",
+      oninput: () => { ajustes.volumen = +b.value; j.volumen(); barras.forEach(x => x()); }, onchange: () => { guardarAjustes().catch(() => {}); b.blur(); } });       // sin el foco: las flechas son para el juego
+    const pon = () => { b.value = ajustes.volumen; dibujo.textContent = ajustes.volumen ? "🔊" : "🔇"; };
+    barras[i] = pon; pon();
+    return h("label.volumen", {}, dibujo, b);
+  };
+  const zona = h("div.mandos", {}, tecla("L", "l"), h("div.medio", {}, menu, rapido, volumen(0), h("button.fin", { onclick: () => j.listo && dejar() }, "Guardar y salir")), tecla("R", "r"),
     h("div.cruceta", {}, ["arr", "izq", "der", "aba"].map(d => h("span." + d, { "data-dir": d }))),
     h("div.centro", {}, tecla("Select", "select"), tecla("Start", "start")),
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
@@ -228,8 +237,10 @@ function jugar(l, clave) {
     capa.replaceChildren(h("section.panel", {}, h("h2", {}, titulo),
       h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando"),
       botonChat,
+      volumen(1),
+      !raton() && h("label.casilla", {}, h("input", { type: "checkbox", checked: ajustes.ocultos, onchange: ev => { ajustes.ocultos = ev.target.checked; despeja(); guardarAjustes().catch(() => {}); } }), "Juego con mando: ocultar los botones de la pantalla"),
       h("button", { onclick: botones }, "Configurar botones"),
-      h("small", {}, "El juego se guarda solo cada minuto. Si vas a seguir en melonDS, guarda antes desde el menú del juego."),
+      h("small", {}, "El juego se guarda solo cada minuto."),
       h("button", { onclick: dejar }, "Guardar y salir"),
       teVen, nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
     capa.hidden = false;
@@ -247,24 +258,16 @@ function jugar(l, clave) {
     capa.replaceChildren(panelBotones(h, { cerrar: vuelve, colocar: getComputedStyle(zona.querySelector(".cruceta")).display !== "none" && (() => { capa.hidden = true; capa.parentNode.append(colocarBotones(h, zona, vuelve)); }) }));
   };
   const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: volver }, "Volver"))); capa.hidden = false; };
-  /** Lo único que no se puede resolver solo. Devuelve true si quiere seguir de todas formas. */
-  const pregunta = ({ jugado, remoto, otro }) => new Promise(si => {
-    const antes = capa.firstChild, elige = x => () => { capa.replaceChildren(antes); si(x); };
-    capa.replaceChildren(h("section.panel", {}, jugado
-      ? [h("h2", {}, "Tu partida está en el ordenador"), h("p", {}, `Ya llevas ${horas(jugado)} en este locke con el lanzador, pero esa partida aún no se ha subido.`),
-        h("p", {}, "Descarga el lanzador nuevo desde la web y ábrelo en ese ordenador: la sube solo, sin pulsar Jugar. Después vuelve aquí."), h("button", { onclick: elige(true) }, "Empezar de cero")]
-      : [h("h2", {}, "Lo último está en melonDS"), h("p", {}, `Jugaste en el ordenador (${cuanto(otro)}) y cerraste sin guardar dentro del juego. El autoguardado de melonDS no se puede abrir aquí.`),
-        h("p", {}, "Ábrela con el lanzador, guarda desde el menú del juego y vuelve. O sigue aquí desde lo último guardado: ", cuanto(remoto), "."), h("button", { onclick: elige(true) }, "Seguir desde lo último guardado")],
-      h("button.principal", { onclick: elige(false) }, "Volver")));
-  });
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, pregunta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat });
-  vista.replaceChildren(h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa));
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat });
+  const consola = h("div.consola", {}, h("div.pantallas", {}, pantallas), aviso, zona, capa);
+  const despeja = () => { consola.classList.toggle("despejada", ajustes.ocultos); j.mandos.configurar(); };
+  vista.replaceChildren(consola);
   document.body.classList.add("jugando");
-  j.mandos.configurar();                               // ahora que ya están en la página se pueden colocar
+  despeja();                                           // ahora que ya están en la página se pueden colocar
   const abrir = async () => {
     const e = capa.querySelector("p");
-    try { if (!await j.abrir(t => e.textContent = t)) return volver(); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
+    try { await j.abrir(t => e.textContent = t); capa.hidden = document.hidden ? false : true; if (document.hidden) j.apartar(); }
     catch (x) {
       console.error(x);
       if (x.message === "falta la ROM") await borrarRom(clave);
@@ -285,5 +288,5 @@ async function inicio() {
 }
 // Safari hace zoom con dos dedos o dos toques: mientras se juega, no
 for (const t of ["touchstart", "touchmove", "gesturestart", "dblclick"])
-  document.addEventListener(t, e => { if (document.body.classList.contains("jugando") && !e.target.closest?.("button,.capa")) e.preventDefault(); }, { passive: false });
+  document.addEventListener(t, e => { if (document.body.classList.contains("jugando") && !e.target.closest?.("button,input,.capa")) e.preventDefault(); }, { passive: false });
 esIPhone() && !instalada() ? pantallaInstalar() : inicio();

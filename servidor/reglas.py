@@ -1,4 +1,4 @@
-"""Reglas del locke. Decide el servidor; el lanzador de cada jugador solo cuenta lo que ve."""
+"""Reglas del locke. Decide el servidor; la app de cada jugador solo cuenta lo que ve."""
 import json, time
 
 # Tipos de combate del juego que no cuentan como encuentro ni como muerte
@@ -153,7 +153,7 @@ def aplicar(con, locke, usuario, envio, mapas, lineas, topes):
                 nota("aviso_muerto_usado", uid=s["uid"], **dict(f))
 
     if e:
-        if j["estado"] and j["entrenador"] == e["entrenador"] and len(envio["sucesos"]) < 100:       # la trae un lanzador antiguo, o la ganó fuera
+        if j["estado"] and j["entrenador"] == e["entrenador"] and len(envio["sucesos"]) < 100:       # la ganó fuera
             for i in range(16):
                 if e["medallas"] & ~json.loads(j["estado"])["medallas"] & 1 << i:
                     medalla(i, [])

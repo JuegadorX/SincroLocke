@@ -20,8 +20,6 @@ from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuev
 log = logging.getLogger("sincrolocke")
 AQUI = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(AQUI, "web")
-LANZADOR = os.path.join(os.path.dirname(AQUI), "lanzador", "Sincrolocke.exe")
-VERSIONES = "https://github.com/JuegadorX/SincroLocke/releases/latest"
 MAPAS, LINEAS, TOPES = (json.load(open(os.path.join(WEB, "tablas.json"), encoding="utf8"))[k] for k in ("mapas", "lineas", "topes"))
 COOKIE = "__Host-sincrolocke"
 DIA = 86400
@@ -129,6 +127,8 @@ def crear_app(carpeta, hosts=()):
         return u
 
     def quien_cliente(req):
+        if not req.headers.get("user-agent"):     # cualquier navegador lo manda; el lanzador de melonDS que hubo hasta la 1.12 no
+            raise HTTPException(403, "El lanzador ya no se usa. Entra en la web y pulsa Jugar: ahora se juega en el navegador.")
         t = req.headers.get("authorization", "")
         u = buscar(t[7:], "cliente") if t.startswith("Bearer ") else None
         if not u:
@@ -230,7 +230,7 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse(dict(id=u["id"], nombre=u["nombre"], admin=bool(u["admin"])))
 
     # --- lockes ---
-    # En un locke con ROM distintas, cada uno recibe los datos de la suya. El lanzador no nota la diferencia.
+    # En un locke con ROM distintas, cada uno recibe los datos de la suya. La app no nota la diferencia.
     LISTA = ("SELECT l.id,l.nombre,l.desde_bolas,l.creado," + ",".join(f"COALESCE(l.{k},r.{k}) {k}" for k in ("parche_sha", "base_sha", "final_sha", "final_tam")) +
              ",(SELECT group_concat(final_sha) FROM roms_antes WHERE locke=l.id AND nueva_sha=r.final_sha) antes"
              ",(SELECT count(*) FROM miembros WHERE locke=l.id) jugadores,(SELECT count(*) FROM roms WHERE locke=l.id) roms "
@@ -246,7 +246,7 @@ def crear_app(carpeta, hosts=()):
     async def lockes(req):
         if req.method == "GET":
             u = cualquiera(req)
-            # El administrador ve todos en la web; en el lanzador, como cualquiera, solo donde juega
+            # El administrador ve todos en la web; en la app, como cualquiera, solo donde juega
             todos = u["admin"] and "authorization" not in req.headers
             return JSONResponse(db.todo(LISTA, u["id"], bool(todos), u["id"]))
         u = quien(req, admin=True)
@@ -638,7 +638,7 @@ def crear_app(carpeta, hosts=()):
                 colas.pop(cola, None)
         return StreamingResponse(emitir(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
-    # --- lanzador ---
+    # --- la app para jugar ---
     async def datos(req):
         u = quien_cliente(req)
         l = el_locke(req, u)
@@ -647,7 +647,7 @@ def crear_app(carpeta, hosts=()):
         if not lim_datos.permite(u["id"]):
             raise HTTPException(429, "Demasiados envíos")
         d = v.envio(await cuerpo(req, 2 * 2**20))
-        turno = d.pop("turno", None)              # los lanzadores antiguos no lo mandan
+        turno = d.pop("turno", None)
 
         def guardar():
             with db.tx() as c:
@@ -684,14 +684,14 @@ def crear_app(carpeta, hosts=()):
             r["turno"] = secrets.token_hex(16)
             with db.tx() as c:
                 c.execute("INSERT INTO turnos(locke,usuario,turno) VALUES(?,?,?) ON CONFLICT(locke,usuario) DO UPDATE SET turno=excluded.turno", (l, u, r["turno"]))
-        t, j = db.uno("SELECT version FROM turnos WHERE locke=? AND usuario=?", l, u), db.uno("SELECT tiempo FROM jugadores WHERE locke=? AND usuario=?", l, u)
-        return JSONResponse(dict(r, version=t["version"] if t else 0, jugado=j and j["tiempo"], partidas={
-            f.pop("tipo"): f for f in db.todo("SELECT tipo,tam,version,tiempo,momento FROM partidas WHERE locke=? AND usuario=?", l, u)}))
+        t = db.uno("SELECT version FROM turnos WHERE locke=? AND usuario=?", l, u)
+        return JSONResponse(dict(r, version=t["version"] if t else 0, partidas={
+            f.pop("tipo"): f for f in db.todo("SELECT tipo,tam,version,tiempo,momento FROM partidas WHERE locke=? AND usuario=? AND tipo<>'melonds'", l, u)}))
 
     async def partida(req):
         u, l = jugador(req)
         tipo = req.path_params["tipo"]
-        if tipo not in ("sav", "web", "melonds"):
+        if tipo not in ("sav", "web"):
             raise HTTPException(404, "No existe")
         if not lim_partida.permite(u):
             raise HTTPException(429, "Demasiadas copias seguidas. Espera un poco.")
@@ -773,22 +773,13 @@ def crear_app(carpeta, hosts=()):
             raise HTTPException(400, "Datos no válidos")
         p = pantallas.viva(l["id"], req.path_params["usuario"])
         if not p:
-            raise HTTPException(404, "Ahora no está jugando desde el navegador")
+            raise HTTPException(404, "Ahora no está jugando")
         if not pantallas.mira(p, u):
             raise HTTPException(429, "Ya hay demasiada gente mirando. Prueba dentro de un rato.")
         await p.hasta(lambda: p.imagen and p.n != tras, ESPERA_MIRON)
         if not p.imagen or p.n == tras:
             return Response(status_code=204)
         return Response(p.n.to_bytes(4, "big") + bytes([p.pausa]) + p.imagen, media_type="application/octet-stream")
-
-    async def lanzador(req):
-        """El exe de este servidor, que ya lleva su dirección dentro. Si no se ha instalado, el genérico de GitHub."""
-        u = quien(req)
-        if not os.path.isfile(LANZADOR):
-            return RedirectResponse(VERSIONES, 302)
-        if not lim_parche.permite(u["id"]):
-            raise HTTPException(429, "Demasiadas descargas. Espera un rato.")
-        return FileResponse(LANZADOR, media_type="application/octet-stream", filename="Sincrolocke.exe")
 
     async def portada(req):
         return FileResponse(os.path.join(WEB, "index.html"))
@@ -817,7 +808,6 @@ def crear_app(carpeta, hosts=()):
         Route("/", portada), Route("/jugar", a_jugar), Route("/jugar/", jugar),
         Route("/api/entrar", entrar, methods=["POST"]), Route("/api/registro", registro, methods=["POST"]),
         Route("/api/salir", salir, methods=["POST"]), Route("/api/yo", yo),
-        Route("/api/lanzador", lanzador),
         Route("/api/publicos", publicos), Route(L + "/unirse", unirse, methods=["POST"]), Route(L + "/publico", publico, methods=["POST"]), Route(L + "/intercambios", permitir, methods=["POST"]),
         Route(L + "/intercambio", intercambio, methods=["POST"]), Route(L + "/intercambio/{trato:int}", intercambio, methods=["POST"]),
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),

@@ -63,20 +63,12 @@ function invitacion(p, grande) {
     h("div.fila.botones", {}, b, grande && h("button", { onclick: () => { ahoraNo = true; pantallaLockes(); } }, "Ahora no")));
 }
 
-const comoJugar = () => h("section.caja", {}, h("h2", {}, "Cómo jugar"), h("p.suave", {}, "Elige uno de los dos caminos. Puedes cambiar cuando quieras: tu partida pasa de uno a otro, pero guarda antes desde el menú del juego."),
-  h("div.caminos", {},
-    h("section.panel.camino", {}, h("h3", {}, "En Windows, con melonDS"), h("p.suave", {}, "Instalas el emulador en tu ordenador y lo abres con nuestro lanzador."),
-      h("ol.pasos", {},
-        h("li", {}, "Descarga el lanzador y melonDS. Pon el lanzador en una carpeta para él."),
-        h("li", {}, "Abre el lanzador y entra con esta misma cuenta."),
-        h("li", {}, "Elige el locke, indica dónde están melonDS y tu HeartGold en español (.nds) y pulsa «Jugar».")),
-      h("div.fila.botones", {}, h("a.boton", { href: "/api/lanzador" }, "Descargar el lanzador"), h("a.boton.claro", { href: "https://melonds.kuribo64.net/downloads.php", rel: "noopener", target: "_blank" }, "Descargar melonDS"))),
-    h("section.panel.camino", {}, h("h3", {}, "En el navegador"), h("p.suave", {}, "iPhone, Android u ordenador, sin instalar ningún emulador."),
-      h("ol.pasos", {},
-        h("li", {}, "En el móvil, instala antes la app con el botón de abajo. En iPhone, ábrela con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
-        h("li", {}, "Entra en tu locke y pulsa «Jugar»."),
-        h("li", {}, "La primera vez, elige tu HeartGold en español (.nds). No sale de tu dispositivo.")),
-      h("div.fila.botones", {}, h("a.boton", { href: "/jugar/" }, "▶\uFE0E Jugar o abrir la app del móvil")))));
+const comoJugar = () => h("section.panel.como", {}, h("h2", {}, "Cómo jugar"), h("p.suave", {}, "Se juega aquí mismo, en el navegador: iPhone, Android u ordenador. No hay que instalar ningún emulador."),
+  h("ol.pasos", {},
+    h("li", {}, "En el móvil, instala antes la app con el botón de abajo. En iPhone, ábrela con Safari y pulsa Compartir → Añadir a pantalla de inicio."),
+    h("li", {}, "Entra en tu locke y pulsa «Jugar»."),
+    h("li", {}, "La primera vez, elige tu HeartGold en español (.nds). No sale de tu dispositivo.")),
+  h("div.fila", {}, h("a.boton", { href: "/jugar/" }, "▶\uFE0E Jugar o abrir la app del móvil")));
 
 async function pantallaLockes(dentro) {
   const mio = turno, [l, pub] = await Promise.all([api("/lockes"), api("/publicos")]);

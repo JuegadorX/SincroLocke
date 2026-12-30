@@ -65,11 +65,11 @@ def clave(v):
 _seis = lambda hi: lambda v: lista(v, 6, rango(0, hi)) if type(v) is list and len(v) == 6 else ent(None, 0, 0)
 
 _MON = dict(
-    uid=uid, especie=rango(1, 493), mote=lambda v: texto(v, 12), nivel=rango(0, 100), amistad=rango(0, 255), exp=rango(0, 2**32 - 1),
+    uid=uid, especie=rango(1, 493), mote=lambda v: texto(v, 12), nivel=rango(0, 100), amistad=rango(0, 255), belleza=rango(0, 255), exp=rango(0, 2**32 - 1),
     ps=rango(0, 9999), ps_max=rango(0, 9999), estado=rango(0, 2**32 - 1), objeto=rango(0, 65535), habilidad=rango(0, 255),
     naturaleza=rango(0, 24), movs=lambda v: lista(v, 4, rango(0, 65535)), ivs=_seis(31), evs=_seis(255), shiny=booleano,
     huevo=booleano, genero=rango(0, 3), forma=rango(0, 31), lugar=rango(0, 65535), nivel_captura=rango(0, 127))
-mon = lambda v: dic(v, _MON, ("ps", "ps_max", "estado", "amistad"))        # los lanzadores antiguos no mandan la amistad
+mon = lambda v: dic(v, _MON, ("ps", "ps_max", "estado", "amistad", "belleza"))        # amistad y belleza: no están en lo que se guardó antes de que se mandaran
 
 _caja = lambda v: dic(v, dict(nombre=lambda x: texto(x, 20), mons=lambda x: lista(x, 30, mon)))
 _estado = lambda v: dic(v, dict(

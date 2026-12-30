@@ -1,4 +1,4 @@
-// Aplica el parche del locke sobre la ROM original del jugador, en segundo plano. Lo mismo que cliente/parche.py.
+// Aplica el parche del locke sobre la ROM original del jugador, en segundo plano.
 import { guardarRom } from "./almacen.js";
 import { pedir } from "./red.js";
 

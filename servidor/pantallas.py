@@ -1,8 +1,9 @@
-"""La pantalla en directo de quien juega desde el navegador. Solo en memoria: la última imagen de cada uno, y solo mientras alguien mira."""
+"""La pantalla en directo de quien juega. Solo en memoria: la última imagen de cada uno, y solo mientras alguien mira."""
 import asyncio, contextlib, time
 
 ESPERA_JUGADOR, ESPERA_MIRON = 10, 3          # segundos que se deja abierta una petición sin novedades
-MAX_MIRONES = 12                              # en todo el servidor: lo que aguanta la subida de una casa
+MAX_MIRONES = 12                              # personas mirando en todo el servidor: lo que aguanta la subida de una casa
+MAX_POR_MIRON = 6                             # pantallas de cada una. La web abre cuatro, y al cambiar una por otra la vieja aún cuenta unos segundos
 MAX_IMAGEN = 80 * 1024
 
 
@@ -47,10 +48,11 @@ class Pantallas:
         return p, nueva
 
     def mira(self, p, u):
-        """Apunta a quien mira. False si ya no cabe nadie más."""
-        p.miran()
-        nuevo = u["id"] not in p.mirones
-        if nuevo and sum(len(x.miran()) for x in self.todas.values()) >= MAX_MIRONES:
+        """Apunta a quien mira. False si ya no cabe nadie más o ya mira demasiadas."""
+        for x in self.todas.values():
+            x.miran()
+        nuevo, miran = u["id"] not in p.mirones, [k for x in self.todas.values() for k in x.mirones]
+        if nuevo and (miran.count(u["id"]) >= MAX_POR_MIRON or len({*miran, u["id"]}) > MAX_MIRONES):
             return False
         p.mirones[u["id"]] = [u["nombre"], time.monotonic()]
         if nuevo:

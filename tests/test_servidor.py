@@ -69,7 +69,7 @@ def test_solo_el_admin_administra(m):
     assert m.ana.post(f"/api/lockes/{m.id}/anular", json=dict(tipo="muerte", id=1, motivo="porque sí")).status_code == 403
 
 
-def test_token_del_lanzador_no_abre_la_web_ni_al_reves(m):
+def test_token_de_la_app_no_abre_la_web_ni_al_reves(m):
     t = m.lanz.headers["Authorization"][7:]
     assert m.nuevo(cookies={"__Host-sincrolocke": t}).get("/api/yo").status_code == 401
     c = m.ana.cookies["__Host-sincrolocke"]
@@ -184,16 +184,12 @@ def test_csrf_host_y_cabeceras(m):
     assert "script-src 'self'" in r.headers["content-security-policy"] and r.headers["x-frame-options"] == "DENY"
 
 
-def test_descargar_el_lanzador(m, tmp_path, monkeypatch):
-    monkeypatch.setattr("servidor.app.LANZADOR", str(tmp_path / "x.exe"))
-    pide = lambda c: c.get("/api/lanzador", follow_redirects=False)
-    assert pide(m.nuevo()).status_code == 401
-    r = pide(m.ana)
-    assert r.status_code == 302 and r.headers["location"].startswith("https://github.com/")
-    (tmp_path / "x.exe").write_bytes(b"MZ")
-    r = pide(m.ana)
-    assert r.content == b"MZ" and r.headers["content-disposition"] == 'attachment; filename="Sincrolocke.exe"'
-    assert pide(m.nuevo()).status_code == 401
+def test_el_lanzador_antiguo_ya_no_entra(m):
+    """Se juega solo en el navegador. El exe que hubo hasta la 1.12 no decía qué programa era; cualquier navegador sí."""
+    del m.lanz.headers["user-agent"]
+    r = [m.lanz.get("/api/lockes"), m.manda(envio()), m.lanz.post(f"/api/cliente/lockes/{m.id}/partida", json={})]
+    assert [x.status_code for x in r] == [403] * 3 and all("navegador" in x.json()["error"] for x in r)
+    assert m.ana.get("/api/lanzador").status_code == 404
 
 
 def test_fuerza_bruta(m):
@@ -298,12 +294,12 @@ def test_tiempo(m):
     m.manda(envio(980))                       # estado cargado sin cerrar
     m.manda(envio(600, seguido=False))        # partida antigua
     m.manda(envio(5000))                      # avance rápido o corte de red, sin dejar de vigilar
-    m.manda(envio(9000, seguido=False))       # ha jugado sin el lanzador
+    m.manda(envio(9000, seguido=False))       # ha jugado por fuera
     m.manda(envio(9001, entrenador=8))
     assert m.tipos() == ["empieza", "reinicio", "aviso_atras", "aviso_atras", "aviso_hueco", "aviso_otra_partida"]
 
 
-def test_vuelta_atras_vista_por_el_lanzador(m):
+def test_vuelta_atras_vista_por_la_app(m):
     m.manda(envio(1000))
     m.manda(envio(1100, sucesos=[dict(tipo="atras", mapa=33, de=1010, a=700)]))   # ya ha adelantado otra vez al reloj
     m.manda(envio(900, sucesos=[dict(tipo="atras", mapa=33, de=1105, a=890)]))    # un solo aviso por vuelta
@@ -344,7 +340,7 @@ def test_datos_falsos_rechazados(m):
 
 
 def test_amistad_opcional(m):
-    assert [m.manda(envio(equipo=[mon(**k)])).status_code for k in ({}, dict(amistad=255), dict(amistad=256))] == [200, 200, 400]
+    assert [m.manda(envio(equipo=[mon(**k)])).status_code for k in ({}, dict(amistad=255), dict(amistad=256), dict(belleza=170), dict(belleza=-1))] == [200, 200, 400, 200, 400]
 
 
 def test_cajas_y_tamano(m):
@@ -383,21 +379,20 @@ def test_la_partida_sigue_en_otro_dispositivo(m):
     a = abre(m.lanz)                             # entrar en el móvil no echa al ordenador
     assert (a["version"], a["partidas"]) == (0, {})
     assert sube(m.lanz, "sav", sav, a["turno"]).json() == dict(version=1)
-    assert sube(m.lanz, "melonds", b"punto", a["turno"], 160).json() == dict(version=2)
-    assert sube(m.lanz, "melonds", b"punto 2", a["turno"], 220).json() == dict(version=3)
+    assert sube(m.lanz, "melonds", b"punto", a["turno"], 160).status_code == 404       # de cuando había lanzador
+    assert sube(m.lanz, "web", b"punto", a["turno"], 160).json() == dict(version=2)
+    assert sube(m.lanz, "web", b"punto 2", a["turno"], 220).json() == dict(version=3)
     assert len(list((m.dir / "partidas").iterdir())) == 2   # lo sustituido se borra
     mira = movil.get(P).json()                              # mirar no le quita el turno al ordenador
-    assert "turno" not in mira and mira["version"] == 3 and mira["jugado"] is None
-    assert sube(m.lanz, "melonds", b"punto 2", a["turno"], 220).json() == dict(version=4)
+    assert "turno" not in mira and mira["version"] == 3
+    assert sube(m.lanz, "web", b"punto 2", a["turno"], 220).json() == dict(version=4)
     b = abre(movil)
-    assert b["version"] == 4 and {k: (x["version"], x["tiempo"]) for k, x in b["partidas"].items()} == dict(sav=(1, 100), melonds=(4, 220))
-    assert movil.get(P + "/sav").content == sav and movil.get(P + "/melonds").content == b"punto 2" and movil.get(P + "/web").status_code == 404
+    assert b["version"] == 4 and {k: (x["version"], x["tiempo"]) for k, x in b["partidas"].items()} == dict(sav=(1, 100), web=(4, 220))
+    assert movil.get(P + "/sav").content == sav and movil.get(P + "/web").content == b"punto 2"
     # el ordenador ya no puede pisar lo del móvil, ni con la partida ni con los datos
     assert sube(m.lanz, "sav", sav, a["turno"]).status_code == 409
     assert m.manda(dict(envio(), turno=a["turno"])).status_code == 409
     assert movil.post(f"/api/cliente/lockes/{m.id}/datos", json=dict(envio(), turno=b["turno"])).status_code == 200
-    assert m.manda(envio(110)).status_code == 200          # lanzador antiguo, sin turno
-    assert movil.get(P).json()["jugado"] == 110
 
 
 def test_partidas_ajenas_o_malas(m):
@@ -608,7 +603,7 @@ def test_topes_de_nivel(m):
     assert de("aviso_nivel") == [dict(medalla=1, tope=17, mons=[dict(especie=152, mote="CHIKO", nivel=18), dict(especie=152, mote="CHIKO", nivel=20)])]
     m.manda(envio(103, medallas=3, sucesos=[gana(1, 5)]))                                      # repetirlo no lo limpia ni lo duplica
     assert len(de("medalla")) == 2 and len(de("aviso_nivel")) == 1
-    m.manda(envio(104, medallas=7))                                                            # lanzador antiguo: queda dicho, sin acusar
+    m.manda(envio(104, medallas=7))                                                            # sin saber su equipo de antes: queda dicho, sin acusar
     m.manda(envio(105, medallas=7))
     assert de("medalla")[2:] == [dict(medalla=2, tope=19, maximo=None)] and len(de("aviso_nivel")) == 1
     for malo in (dict(gana(0, 5), medalla=16), dict(gana(0, 5), equipo=[dict(uid="00000001", especie=152, mote="A", nivel=5, ps=1)]), gana(0, *[5] * 7)):
@@ -689,6 +684,19 @@ def test_directo_solo_entre_los_del_locke(m, monkeypatch):
     assert m.lanz.put(R, content=foto(b"tres"), headers=J).json() == dict(mirando=[])
     monkeypatch.setattr("servidor.pantallas.time.monotonic", lambda: ahora + 60)
     assert vivo() is False and m.jefe.get(V).status_code == 404
+
+
+def test_directo_varias_pantallas_a_la_vez(monkeypatch):
+    from servidor.pantallas import Pantallas
+    monkeypatch.setattr("servidor.pantallas.MAX_MIRONES", 2)
+    monkeypatch.setattr("servidor.pantallas.MAX_POR_MIRON", 3)
+    x, u = Pantallas(), [dict(id=i, nombre=f"u{i}") for i in range(3)]
+    p = [x.juega(1, 10 + i)[0] for i in range(4)]
+    assert [x.mira(q, u[0]) for q in p] == [True, True, True, False] and x.mira(p[0], u[0])      # seguir con las que ya ve, siempre
+    assert [x.mira(p[3], y) for y in u[1:]] == [True, False] and x.mira(p[0], u[1])              # el tope de gente no depende de cuántas ve cada uno
+    ahora = time.monotonic()
+    monkeypatch.setattr("servidor.pantallas.time.monotonic", lambda: ahora + 8)
+    assert x.mira(p[3], u[2])                                                                    # quien se va deja sitio
 
 
 def test_directo_empieza_en_cuanto_alguien_mira_y_con_tope(m, monkeypatch):

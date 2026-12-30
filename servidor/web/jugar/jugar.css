@@ -28,7 +28,9 @@ body.jugando { position: fixed; inset: 0; overflow: hidden; overscroll-behavior:
 .tecla.pulsado, .cruceta .pulsado { background: var(--oro); color: #23263a; }
 .l { grid-area: l; width: 104px; } .r { grid-area: r; width: 104px; justify-self: end; }
 .medio { grid-area: menu; display: flex; gap: 4px; position: relative; z-index: 1; }     /* encima aunque el jugador coloque otro botón ahí */
-.rotulo, .fin { display: none; }
+.rotulo, .fin, .medio .volumen { display: none; }
+.volumen { display: flex; align-items: center; gap: .6rem; } .volumen input:not([type=checkbox]) { flex: 1; min-width: 0; min-height: 40px; padding: 0; background: none; border: 0; accent-color: var(--oro); }
+.medio .volumen input { width: 7.5rem; }
 .medio .rapido { width: 48px; padding: 0; background: none; border-color: transparent; font-weight: 700; color: var(--suave); }
 .medio .rapido.activo { background: var(--oro); color: #23263a; }
 .menu { position: relative; width: 48px; padding: 0; background: none; border-color: transparent; font-size: 21px; color: var(--suave); }
@@ -63,6 +65,7 @@ details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; 
 @media (hover: hover) and (pointer: fine) {           /* con ratón y teclado sobran los botones */
   .consola { --mandos: 56px; }
   .mandos > :not(.medio) { display: none; }
+  .medio .volumen { display: flex; margin: 0; }
   .medio { gap: .6rem; } .menu { width: auto; padding: 0 1rem; font-size: 1rem; color: #f0ead9; border-color: #454a6d; } .rotulo { display: inline; margin-left: .5rem; } .menu .ojo { left: auto; right: 6px; } .fin { display: block; background: none; border-color: #454a6d; color: #f0ead9; }
   .mandos { flex: none; margin: 0 auto; }
 }
@@ -78,3 +81,9 @@ details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; 
   .l { height: 40px; justify-self: start; } .r { height: 40px; }
   .centro { display: flex; align-self: center; }
 }
+/* Con mando: fuera los botones y las pantallas, más grandes. El menú y la velocidad se quedan. */
+.consola.despejada { --mandos: 56px; }
+.despejada .mandos { flex: none; display: flex; justify-content: center; margin: 0 auto; }
+.despejada .mandos > :not(.medio) { display: none; }
+.despejada .pantallas { margin-top: auto; } .despejada .mandos { margin-bottom: auto; }
+.despejada .medio .volumen { display: flex; margin: 0; }

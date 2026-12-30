@@ -6,7 +6,7 @@ const FABRICA = {
   teclas: { A: ["KeyX", "X"], B: ["KeyZ", "Z"], X: ["KeyS", "S"], Y: ["KeyA", "A"], L: ["KeyQ", "Q"], R: ["KeyW", "W"], Start: ["Enter", "Intro"], Select: ["Backspace", "Retroceso"],
     arr: ["ArrowUp", "↑"], aba: ["ArrowDown", "↓"], izq: ["ArrowLeft", "←"], der: ["ArrowRight", "→"], rapido: ["Space", "Espacio"] },
   mando: { A: 1, B: 0, X: 3, Y: 2, L: 4, R: 5, Start: 9, Select: 8, arr: 12, aba: 13, izq: 14, der: 15, rapido: 7 },
-  sitio: { vertical: {}, horizontal: {} },
+  sitio: { vertical: {}, horizontal: {} }, volumen: 100, ocultos: false,        // ocultos: sin botones en la pantalla, para jugar con mando
 };
 const NOMBRES = { " ": "Espacio", Enter: "Intro", Backspace: "Retroceso", ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Shift: "Mayús", Control: "Ctrl", Tab: "Tabulador", Delete: "Supr", CapsLock: "Bloq Mayús" };
 const nombreTecla = e => NOMBRES[e.key] || (e.key.length === 1 ? e.key.toUpperCase() : e.key);
@@ -16,9 +16,9 @@ const copia = x => JSON.parse(JSON.stringify(x));
 export let ajustes = copia(FABRICA);
 export async function cargarBotones() {
   const a = await leer("botones").catch(() => null);
-  if (a) ajustes = { teclas: { ...FABRICA.teclas, ...a.teclas }, mando: { ...FABRICA.mando, ...a.mando }, sitio: { ...copia(FABRICA.sitio), ...a.sitio } };
+  if (a) ajustes = { teclas: { ...FABRICA.teclas, ...a.teclas }, mando: { ...FABRICA.mando, ...a.mando }, sitio: { ...copia(FABRICA.sitio), ...a.sitio }, volumen: a.volumen ?? 100, ocultos: !!a.ocultos };
 }
-const guardar = () => poner("botones", copia(ajustes));
+export const guardar = () => poner("botones", copia(ajustes));
 export const resumenTeclado = () => ["arr", "aba", "izq", "der"].map(b => ajustes.teclas[b]?.[1] || "—").join(" ") + " para moverte, " +
   [...BOTONES.slice(0, 8), BOTONES.at(-1)].map(([b, n]) => `${n} = ${ajustes.teclas[b]?.[1] || "—"}`).join(", ") + ".";
 

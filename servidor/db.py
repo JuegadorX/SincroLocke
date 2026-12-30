@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS combates(          -- `dice_a` y `dice_b`: quién gan
   dice_a INTEGER, dice_b INTEGER, ganador INTEGER, decidido INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(torneo, ronda, hueco));
 CREATE TABLE IF NOT EXISTS aprende(final_sha TEXT PRIMARY KEY, datos TEXT NOT NULL);   -- movimientos por nivel y evoluciones de cada ROM
 CREATE TABLE IF NOT EXISTS partidas(          -- copia de cada partida, para seguirla en otro dispositivo; `version` crece con cada subida
-  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK(tipo IN('sav','web','melonds')),
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), tipo TEXT NOT NULL CHECK(tipo IN('sav','web','melonds')),    -- 'melonds': de cuando había lanzador; ya no se usa
   fichero TEXT NOT NULL, tam INTEGER NOT NULL, version INTEGER NOT NULL, tiempo INTEGER, momento INTEGER NOT NULL,
   PRIMARY KEY(locke, usuario, tipo));
 CREATE TABLE IF NOT EXISTS turnos(            -- en qué dispositivo está abierta: solo el último que la abre puede escribir

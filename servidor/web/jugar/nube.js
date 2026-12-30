@@ -1,18 +1,15 @@
-// La partida, sincronizada con el servidor para seguirla en otro dispositivo. La parte del lanzador es cliente/nube.py.
+// La partida, sincronizada con el servidor para seguirla en otro dispositivo.
 import { leer, poner } from "./almacen.js";
 import { pedir, SinRed } from "./red.js";
 
-/** Con qué partida se empieza. `local`: { hay, base, sucio }. Igual que decidir() en cliente/nube.py. */
-export function decidir({ hay, base, sucio }, { version, partidas }, propio) {
-  const v = t => partidas[t]?.version || 0, sav = v("sav"), punto = v(propio), otro = v(propio === "web" ? "melonds" : "web");
+/** Con qué partida se empieza. `local`: { hay, base, sucio }. */
+export function decidir({ hay, base, sucio }, { version, partidas }) {
   if (!Object.keys(partidas).length || (hay && version === base)) return { que: "local" };
-  const t = x => partidas[x]?.tiempo ?? null, a = t(propio === "web" ? "melonds" : "web"), b = t("sav");
-  const casi = punto <= sav && a !== null && b !== null && a - b <= 30;   // cerró nada más guardar: no hay nada que perder
-  return { que: hay && sucio ? "conflicto" : "bajar", punto: punto > sav, sin_guardar: otro > Math.max(sav, punto) && !casi };
+  return { que: hay && sucio ? "conflicto" : "bajar", punto: (partidas.web?.version || 0) > (partidas.sav?.version || 0) };
 }
 
 const crc = d => { let c = 0xFFFF; for (const b of d) { c ^= b << 8; for (let i = 8; i--;) c = (c & 0x8000 ? c << 1 ^ 0x1021 : c << 1) & 0xFFFF; } return c; };
-/** { id: entrenador, tiempo: segundos } de lo último guardado dentro del juego, o nulos. Igual que leer_partida() en cliente/nube.py. */
+/** { id: entrenador, tiempo: segundos } de lo último guardado dentro del juego, o nulos. */
 export function leerPartida(d) {
   let mejor = { n: -1, id: null, tiempo: null };
   for (const o of [0, 0x40000]) {
@@ -25,7 +22,8 @@ export function leerPartida(d) {
 }
 
 const VENTAJA = 1800;
-/** Se ha jugado en dos sitios sin sincronizar: ¿sigue la de aquí? Igual que gana_local() en cliente/nube.py, que lo explica. */
+/** Se ha jugado en dos sitios sin sincronizar: ¿sigue la de aquí? De cada una: id (entrenador), tiempo jugado y t (cuándo se jugó).
+    Manda la más nueva, salvo que sea una partida recién empezada por error: esa no pisa a otra con progreso. */
 export function ganaLocal(l, r) {
   const a = l.tiempo || 0, b = r.tiempo || 0;
   if (l.id === null && r.id !== null) return a > b + VENTAJA;
