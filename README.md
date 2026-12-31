@@ -46,7 +46,7 @@ No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del 
 
 ### Carameloraros por medalla
 
-Cada medalla da **10 Carameloraros**. El servidor cuenta las medallas que lleva el jugador y los que ya ha recibido, y la app le pone los que falten al dar un paso, así que las medallas de antes también cuentan. Si vuelve a un punto anterior de la partida, los recibe de nuevo. La cantidad es `CARAMELOS` en `servidor/reglas.py`. Algunas ROM suben el nivel con un Carameloraro pero no lo quitan de la mochila; en ese caso lo resta la app. El nivel máximo de cada gimnasio sigue valiendo igual.
+Cada medalla da **10 Carameloraros**. El servidor cuenta las medallas que lleva el jugador y los que ya ha recibido, y la app le pone los que falten al dar un paso, así que las medallas de antes también cuentan. Si vuelve a un punto anterior de la partida, los recibe de nuevo. La cantidad es `CARAMELOS` en `servidor/reglas.py`. El nivel máximo de cada gimnasio sigue valiendo igual.
 
 ### Ver la pantalla de otro en directo
 
@@ -55,6 +55,8 @@ Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando e
 Las imágenes pasan por la Raspberry y gastan en torno a 0,6 Mbps de subida por espectador, algo más si ve varias. Por eso hay un máximo de 12 personas mirando a la vez, que se cambia en `servidor/pantallas.py`. Si no mira nadie, no se envía nada.
 
 Mientras juegas, un 💬 junto al ☰ dice cuántos mensajes nuevos hay en el chat. Se pone a cero al abrirlo.
+
+En el chat se puede mencionar a alguien con `@usuario`, o a todos con `@everyone` o `@all`. Al escribir la @ salen los nombres. A quien esté jugando le aparece el mensaje encima del juego, sin salir ni pausar; tarda como mucho unos 10 segundos.
 
 ### Intercambios entre jugadores
 

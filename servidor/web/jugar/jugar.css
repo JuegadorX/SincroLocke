@@ -89,10 +89,5 @@ details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; 
 .despejada .medio .volumen { display: flex; margin: 0; }
 /* Avisos del locke, sobre la pantalla de arriba: qué ruta falta, si el que ha salido cuenta y los regalos */
 .pantallas { position: relative; }
-.recuerdo { position: absolute; z-index: 1; top: 8px; left: 50%; transform: translateX(-50%); width: min(calc(var(--alto) * 4 / 3 - 16px), 24rem); display: grid; gap: .1rem; padding: .5rem .8rem;
-  border-radius: 10px; border-left: 5px solid var(--oro); background: #17133ff2; color: #f0ead9; font-size: .9rem; line-height: 1.35; box-shadow: 0 6px 20px rgb(0 0 0 / .5); touch-action: auto; animation: asoma .25s ease-out; }
-.recuerdo[hidden] { display: none; }
-.recuerdo b { color: var(--oro); } .recuerdo.repetido { border-color: #7cc4ff; } .recuerdo.repetido b { color: #7cc4ff; } .recuerdo.regalo { border-color: var(--bien); } .recuerdo.regalo b { color: var(--bien); }
-@keyframes asoma { from { opacity: 0; translate: 0 -12px; } }
-@media (prefers-reduced-motion: reduce) { .recuerdo { animation: none; } }
-@media (orientation: landscape) { .recuerdo { left: calc(50% - var(--alto) * 2 / 3); } }
+.pantallas .recuerdo { position: absolute; z-index: 1; top: 8px; left: 50%; transform: translateX(-50%); max-width: min(calc(var(--alto) * 4 / 3 - 16px), 25rem); touch-action: auto; }
+@media (orientation: landscape) { .pantallas .recuerdo { left: calc(50% - var(--alto) * 2 / 3); } }

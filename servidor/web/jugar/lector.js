@@ -110,10 +110,17 @@ export function pokemon(b, curva) {
   return r;
 }
 
+/** Compara de cuatro en cuatro bytes: de uno en uno son decenas de milisegundos con las cajas enteras. */
+function iguales(a, b) {
+  const x = new Int32Array(a.buffer, a.byteOffset, a.length >> 2), y = new Int32Array(b.buffer, b.byteOffset, b.length >> 2);
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+  return true;
+}
+
 export class Partida {
   /** `ram()` devuelve los 4 MB de memoria principal de la consola, siempre al acabar un cuadro. */
   constructor(ram, curva) {
-    this.ram = ram; this.curva = curva; this.crudas = this.ultimas = null;
+    this.ram = ram; this.curva = curva; this.crudas = this.ultimas = this.donde = null; this.vez = 0; this.cada = 1;
     this.mirar();
     const cab = String.fromCharCode(...this.r.subarray(0x3FFE00, 0x3FFE0F));
     if (!FIRMAS.includes(cab) || !this.buscar()) throw new Cerrado();
@@ -170,7 +177,7 @@ export class Partida {
 
   cajas() {
     const r = this.leer(this.b[41], 0x12300);
-    if (!this.crudas || this.crudas.some((x, i) => x !== r[i])) {
+    if (!this.crudas || !iguales(this.crudas, r)) {
       const c = [];
       for (let i = 0; i < 18; i++) {
         const m = Array.from({ length: 30 }, (_, j) => pokemon(r.subarray(i * 0x1000 + j * 0x88, i * 0x1000 + (j + 1) * 0x88), this.curva));
@@ -182,21 +189,39 @@ export class Partida {
     return this.ultimas;
   }
 
-  /** El combate se reconoce porque su estructura apunta a las cajas del PC de esta misma partida. */
+  /**
+   * El combate se reconoce porque su estructura apunta a las cajas del PC de esta misma partida.
+   * Recorrer los 4 MB cuesta: se hace una de cada `cada` veces y, entre medias, se mira donde estaba.
+   */
   combate() {
-    const busco = this.b[41] + RAM, dentro = x => RAM <= x && x < RAM + TAM - 0x4000;
+    const antes = this.donde;
+    if (this.vez++ % this.cada) {
+      if (antes === null) return null;
+      const c = this.combateEn(antes);
+      if (c) return c;
+    }
+    this.donde = null;
+    const busco = this.b[41] + RAM;
     for (let k = this.p.indexOf(busco); k >= 0; k = this.p.indexOf(busco, k + 1)) {
-      const i = k * 4 - 0x64;
-      if (i < 0 || i + 0x78 > TAM) continue;
-      const g = n => u32(this.v, i + n), clase = g(0x2C), puestos = g(0x44), ctx = g(0x30) - RAM;
-      if (puestos !== 2 && puestos !== 4 || ![g(0x30), g(0x68), g(0x6C)].every(dentro)) continue;
-      const mio = this.equipo(g(0x68) - RAM), rival = this.equipo(g(0x6C) - RAM);
-      if (mio?.length && rival?.length) {
-        const activos = [];
-        for (let n = 0; n < puestos; n += 2) activos.push(u32(this.v, ctx + 0x2D40 + n * 0xC0 + 0x68));
-        const enfrente = u16(this.v, ctx + 0x2D40 + 0xC0);
-        return { clase, mio, rival, enfrente: enfrente <= 493 ? enfrente : 0, activos: mio.filter(m => activos.includes(parseInt(m.uid.slice(0, 8), 16))) };
-      }
+      const c = this.combateEn(k);
+      if (c) { this.donde = k; return c; }
+    }
+    return null;
+  }
+
+  combateEn(k) {
+    const dentro = x => RAM <= x && x < RAM + TAM - 0x4000;
+    if (this.p[k] !== (this.b[41] + RAM | 0)) return null;
+    const i = k * 4 - 0x64;
+    if (i < 0 || i + 0x78 > TAM) return null;
+    const g = n => u32(this.v, i + n), clase = g(0x2C), puestos = g(0x44), ctx = g(0x30) - RAM;
+    if (puestos !== 2 && puestos !== 4 || ![g(0x30), g(0x68), g(0x6C)].every(dentro)) return null;
+    const mio = this.equipo(g(0x68) - RAM), rival = this.equipo(g(0x6C) - RAM);
+    if (mio?.length && rival?.length) {
+      const activos = [];
+      for (let n = 0; n < puestos; n += 2) activos.push(u32(this.v, ctx + 0x2D40 + n * 0xC0 + 0x68));
+      const enfrente = u16(this.v, ctx + 0x2D40 + 0xC0);
+      return { clase, mio, rival, enfrente: enfrente <= 493 ? enfrente : 0, activos: mio.filter(m => activos.includes(parseInt(m.uid.slice(0, 8), 16))) };
     }
     return null;
   }

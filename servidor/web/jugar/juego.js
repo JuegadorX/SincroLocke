@@ -5,22 +5,23 @@ import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
-import { ajustar, anda, CARAMELO, Caramelos, cuantos, DESTELLO, elegir, ensenan, meter, pesca, REPARTIR, sitio } from "./regalos.js";
-import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, leerPartida, Nube } from "./nube.js";
+import { ajustar, anda, CARAMELO, cuantos, descolocados, DESTELLO, elegir, ensenan, meter, pesca, recolocar, REPARTIR, sitio } from "./regalos.js";
+import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, gzipAparte, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
+const TOPE = [31, 100];                                  // ms de trabajo por imagen al acelerar. Los móviles justos, o con ahorro de batería, necesitan más de los 16 de una pantalla
 const CADA_PUNTO = 60000, CADA_SUBIDA = 170000;        // autoguardado en el dispositivo y copia en el servidor (unos 2 MB)
 const VERSION = 1;                                    // súbela si cambia el emulador: los puntos guardados con otro no sirven
 
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
-  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat, recuerda }) {
-    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, alAcelerar, recuerda, dar: [] });
+  constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat, alMencion, recuerda }) {
+    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, cuesta: 0, alAcelerar, recuerda, dar: [] });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
     const cortar = () => { if (this.roto) return; this.roto = true; this.parar(); this.audio?.suspend().catch(() => {}); corta(); };
-    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, alDecir: (r, tarde) => this.oye(r, tarde), corta: cortar });
+    this.envio = new Envio({ id: locke.id, clave, token, avisa, alChat, alMencion, alDecir: (r, tarde) => this.oye(r, tarde), corta: cortar });
     this.emision = new Emision(this, { id: locke.id, token, alMirar });
     this.nube = new Nube({ id: locke.id, clave, token, corta: cortar });
     try { this.audio = new AudioContext({ latencyHint: "interactive" }); this.audio.resume(); } catch { this.audio = null; }
@@ -125,7 +126,7 @@ export class Juego {
     const ficha = { sha: this.sha, version: VERSION, intentos: 0, t, tiempo, memoria: this.vigilante?.memoria() || this.memoria };
     this.tPunto = performance.now();
     if (prisa) await poner(k, { ...ficha, gz: false, datos });
-    const z = await gzip(datos);
+    const z = await (prisa ? gzip : gzipAparte)(datos);
     if (this.tUltimo !== t) return;                   // ya hay otro más nuevo
     await poner(k, { ...ficha, gz: true, datos: z });
     await this.nube.pon("web", empaquetar({ ...ficha, gz: true, datos: z }), tiempo);
@@ -227,14 +228,14 @@ export class Juego {
     if (n > 4 * this.veces) { n = 4 * this.veces; this.debe = 0; }     // si el teléfono no llega, se ralentiza en vez de ahogarse
     try {
       while (n--) {
-        // acelerando, lo que no quepa en un cuadro de pantalla se deja: va tan rápido como pueda el dispositivo, sin tirones
-        const t = performance.now(), justo = this.veces > 1 && t - ahora + (this.cuesta || 0) * 2 > 15;
+        // Acelerando se saltan imágenes para llegar a la velocidad pedida: unas 30 por segundo, o menos si el móvil no da para más
+        const t = performance.now(), justo = this.veces > 1 && t - ahora + 2 * this.cuesta > Math.min(TOPE[1], Math.max(TOPE[0], 5 * this.cuesta));
         this.cuadro(!n || justo);
-        this.cuesta = (this.cuesta || 0) * .9 + (performance.now() - t) * .1;
+        this.cuesta += (performance.now() - t - this.cuesta) * .05;
         if (justo) { if (n) this.debe = 0; break; }
       }
     } catch (e) { return this.romper(e); }
-    if (ahora - this.medida[0] > 2000) { this.velocidad = Math.round((this.n - this.medida[1]) / (ahora - this.medida[0]) * PASO * 100); this.medida = [ahora, this.n]; }
+    if (ahora - this.medida[0] > 1000) { this.velocidad = Math.round((this.n - this.medida[1]) / (ahora - this.medida[0]) * PASO * 100); this.medida = [ahora, this.n]; }
   }
 
   cuadro(dibujar) {
@@ -260,11 +261,11 @@ export class Juego {
   /** Acelerando sobran muestras: se cogen salteadas, según la velocidad real, para que el sonido no se corte ni se retrase. */
   sonido(s) {
     if (this.veces === 1) return s.slice();
-    const paso = Math.max(1, this.velocidad / 100 * (1 + Math.max(-.1, Math.min(.1, (this.nivel - 1) * .1)))), k = s.length / 2, r = [];
-    let i = this.sobra || 0;
-    for (; i < k; i += paso) { const j = Math.floor(i) * 2; r.push(s[j], s[j + 1]); }
+    const paso = Math.max(1, this.velocidad / 100 * (1 + Math.max(-.1, Math.min(.1, (this.nivel - 1) * .1)))), k = s.length / 2, r = new Int16Array(2 * Math.ceil(k / paso) + 2);
+    let i = this.sobra || 0, n = 0;
+    for (; i < k; i += paso) { const j = Math.floor(i) * 2; r[n++] = s[j]; r[n++] = s[j + 1]; }
     this.sobra = i - k;
-    return Int16Array.from(r);
+    return r.slice(0, n);
   }
 
   /** Lo que contesta el servidor a cada envío: si falta el Pokémon de esta ruta, si el que ha salido es el que cuenta y qué objetos hay que dar. */
@@ -288,11 +289,12 @@ export class Juego {
 
   /** Pone en la mochila lo que diga el servidor, solo mientras el jugador da un paso. */
   regalar(estado, sucesos) {
-    if (!this.dar.length && !this.caramelos || estado.en_combate) { this.sitio = null; return; }
+    if (!this.dar.length && !this.caramelos && !descolocados(this.partida) || estado.en_combate) { this.sitio = null; return; }
     const antes = this.sitio, p = this.partida;
     this.sitio = sitio(p);
     if (!anda(antes, this.sitio)) return;
-    const puestos = [];
+    const movidos = recolocar(p), puestos = [];
+    if (movidos) { this.recuerda("movidos", { cuantos: movidos }); this.tPunto = -Infinity; }
     for (const que of this.dar) {
       const x = que === "repartir" ? { objeto: REPARTIR, prestada: false } : this.mts && elegir(p, this.mts, this.llevan(estado));
       if (!x || (que === "repartir" && cuantos(p, REPARTIR)) || !meter(p, x.objeto)) continue;
@@ -304,6 +306,7 @@ export class Juego {
     if (!puestos.length) return;
     sucesos.push(...puestos.map(x => ({ tipo: "regalo", mapa: estado.mapa, tiempo: estado.tiempo, ...x })));
     this.recuerda("regalo", { objetos: puestos });
+    this.tPunto = -Infinity;                          // autoguardado ya: que no los pierda si cierra enseguida
   }
 
   llevan(estado) { return [...estado.equipo, ...(this.partida.cajas() || []).flatMap(c => c.mons)].map(m => m.objeto); }
@@ -329,14 +332,13 @@ export class Juego {
         if (this.n % 60) return;
         this.partida = null;
         this.partida = new Partida(ram, this.curva);
+        this.partida.cada = 5;                        // un cuarto de segundo
         this.vigilante = new Vigilante(this.partida, this.memoria);
-        this.comidos = new Caramelos();
         this.sitio = null; this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
       }
       const [estado, sucesos] = this.vigilante.mirar();
       if (!estado) return;
       this.tiempo = estado.tiempo;
-      this.comidos.mirar(this.partida, estado, this.curva);
       this.prestar(estado, sucesos);
       this.regalar(estado, sucesos);
       let cajas = null;

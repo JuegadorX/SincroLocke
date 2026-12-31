@@ -208,14 +208,9 @@ assert.deepEqual(mira(0, 3), [[17, 3], [216, 1], [0, 0]]); assert.deepEqual(mira
 assert.deepEqual(r.elegir(p, mts, []), { objeto: 414, prestada: true });                      // si ya tiene la 90, otra
 assert(r.meter(p, 417)); assert.equal(r.cuantos(p, 417), 2);
 assert(r.meter(p, 50, 20) && r.meter(p, 50, 10)); assert.equal(r.cuantos(p, 50), 30); assert(r.meter(p, 50, 969) && !r.meter(p, 50, 1)); assert.equal(r.cuantos(p, 50), 999);
-const curva = [0, 0], mon = (nivel, mas = 0) => ({ uid: "a", especie: 1, nivel, exp: nivel ** 3 + mas }), c = new r.Caramelos();
-const ve = (m, k = 1, en_combate = false) => { while (k--) c.mirar(p, { en_combate, equipo: [m] }, curva); return r.cuantos(p, 50); };
-ve(mon(6, 50), 60); assert.equal(ve(mon(7), 10), 998);                                       // la ROM no lo resta: lo resta la app, una vez
-ve(mon(7), 60); ve(mon(8)); r.gastar(p, 50); assert.equal(ve(mon(8), 20), 997);              // lo resta el juego: la app no
-ve(mon(8, 9), 5, true); assert.equal(ve(mon(9), 60), 997);                                   // subió combatiendo
-assert.equal(ve(mon(10, 3), 60), 997);                                                       // no quedó justo en el mínimo del nivel: no fue un caramelo
-pon(1, 50, 1); pon(0, 17, 3); pon(1, 50, 1); pon(2, 79, 4); pon(3, 0, 0); r.gastar(p, 50); assert.deepEqual(mira(0, 4), [[17, 3], [79, 4], [0, 0], [0, 0]]);
-pon(1, 216, 1); pon(2, 50, 999);
+assert.deepEqual(mira(328, 2), [[50, 999], [0, 0]]); pon(328, 50, 1); pon(0, 17, 3); pon(1, 50, 10); pon(2, 79, 4); pon(3, 0, 0); assert(r.descolocados(p));       // los de la 1.15.0
+assert.equal(r.recolocar(p), 10); assert.deepEqual(mira(0, 4), [[17, 3], [79, 4], [0, 0], [0, 0]]); assert.equal(r.cuantos(p, 50), 11); assert(!r.descolocados(p) && !r.recolocar(p));
+pon(1, 216, 1); pon(2, 0, 0);
 pon(165, 445, 1); assert(r.pesca(p)); for (let i = 0; i < 165; i++) pon(i, 20 + i, 1); assert(!r.meter(p, 216)); assert.deepEqual(mira(165, 1), [[445, 1]]);      // lleno: no pisa el bolsillo de al lado
 assert(r.anda([1, 5, 5], [1, 6, 5]) && !r.anda([1, 5, 5], [1, 5, 5]) && !r.anda([1, 5, 5], [2, 6, 5]) && !r.anda([1, 5, 5], [1, 9, 5]) && !r.anda(null, [1, 5, 5]));
 const rom = new Uint8Array(0x8000), w = new DataView(rom.buffer); w.setUint32(0x20, 0x4000, true); w.setUint32(0x28, 0x2000000, true); w.setUint32(0x2C, 0x1000, true);
@@ -318,3 +313,18 @@ console.log(JSON.stringify([...M.HEAPU8.subarray(r + 0x1DC, r + 0x200)]));
 def test_leer_pasado_el_final_de_la_rom():
     """El randomizador recorta la ROM y el juego lee en bloques de 512 bytes: lo que falta es 0xFF, no un cierre."""
     assert node(RECORTADA, "emu/ds.js") == [7] * 4 + [0xFF] * 32
+
+
+MENCIONES = """
+import assert from "node:assert/strict"; const { trozos, esPara, sugerencias } = await import(process.argv[1]);
+const N = ["Ana", "Ana-2", "bro_1"], para = (t, n) => esPara(trozos(t, N), n);
+assert.deepEqual(trozos("hola @ana, mira", N), [["hola ", null], ["@ana", "ana"], [", mira", null]]); assert.deepEqual(trozos("@nadie @a", N), [["@nadie @a", null]]);
+assert(para("@ANA-2!", "Ana-2") && !para("@Ana-2", "Ana") && para("(@bro_1)", "bro_1") && para("@ana- ven", "Ana") && para("@everyone", "Ana") && para("@All ya", "x"));
+assert(!para("a@ana.es", "Ana") && !para("@@ana", "Ana") && !para("@anabel", "Ana") && !para("ana", "Ana"));
+assert.deepEqual(sugerencias("dile a @a", N), { desde: 8, escrito: "a", valen: ["Ana", "Ana-2", "all"] }); assert.equal(sugerencias("@ana ", N), null); assert.equal(sugerencias("x@a", N), null); assert.equal(sugerencias("@", N).valen.length, 5);
+console.log("true");
+"""
+
+
+def test_menciones():
+    assert node(MENCIONES, "../menciones.js")

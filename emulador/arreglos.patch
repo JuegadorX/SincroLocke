@@ -1,3 +1,171 @@
+diff --git a/desmume/src/NDSSystem.cpp b/desmume/src/NDSSystem.cpp
+index ca171aa..e4386af 100644
+--- a/desmume/src/NDSSystem.cpp
++++ b/desmume/src/NDSSystem.cpp
+@@ -37,6 +37,8 @@
+ #include "render3D.h"
+ #include "MMU.h"
+ #include "NDSSystem.h"
++#include "instructions.h"
++#include "readwrite.h"
+ #include "gfx3d.h"
+ #include "GPU.h"
+ #include "cp15.h"
+@@ -2050,6 +2052,145 @@ static /*donotinline*/ std::pair<s32,s32> armInnerLoop(
+ 	return std::make_pair(arm9, arm7);
+ }
+ 
++// --- Sincrolocke: lo mismo que armcpu_exec, pero seguido mientras le toque al mismo procesador ---
++static const s32 ADELANTO = 64;			// ciclos que el ARM9 puede ir por delante del ARM7, para no alternar a cada instruccion
++template<int PROCNUM> static FORCEINLINE u32 lee_codigo32(u32 pc)
++{
++	if((pc & 0x0F000000) == 0x02000000) return T1ReadLong_guaranteedAligned(MMU.MAIN_MEM, pc & _MMU_MAIN_MEM_MASK32);
++	if(PROCNUM == ARMCPU_ARM7 && (pc >> 24) == 3)
++	{
++		if(pc & 0x00800000) return T1ReadLong_guaranteedAligned(MMU.ARM7_ERAM, pc & 0xFFFF);
++		if(MMU.WRAMCNT == 3) return T1ReadLong_guaranteedAligned(MMU.SWIRAM, pc & 0x7FFF);
++	}
++	return _MMU_read32<PROCNUM, MMU_AT_CODE>(pc);
++}
++template<int PROCNUM> static FORCEINLINE u32 lee_codigo16(u32 pc)
++{
++	if((pc & 0x0F000000) == 0x02000000) return T1ReadWord_guaranteedAligned(MMU.MAIN_MEM, pc & _MMU_MAIN_MEM_MASK16);
++	if(PROCNUM == ARMCPU_ARM7 && (pc >> 24) == 3)
++	{
++		if(pc & 0x00800000) return T1ReadWord_guaranteedAligned(MMU.ARM7_ERAM, pc & 0xFFFF);
++		if(MMU.WRAMCNT == 3) return T1ReadWord_guaranteedAligned(MMU.SWIRAM, pc & 0x7FFF);
++	}
++	return _MMU_read16<PROCNUM, MMU_AT_CODE>(pc);
++}
++
++// HeartGold/SoulSilver cifra y descifra los datos de los Pokemon decenas de veces por cuadro: es una de cada cinco
++// instrucciones. Esa vuelta del bucle se hace aqui de golpe. Solo si el codigo es exactamente ese.
++static const u32 CIFRA = 0x0201FF52;
++static const u16 CIFRA_CODIGO[] = {0x1c38,0xf000,0xf810,0x8829,0x1c64,0x4048,0x8028,0x1cad,0x42b4,0xd3f5};
++static const u16 AZAR_CODIGO[] = {0x6802,0x4905,0x1c13,0x434b,0x4904,0x1859,0x6001,0x0c08,0x0400,0x0c00,0x4770};
++static FORCEINLINE u8 *principal(u32 a)
++{
++	if((a & ~0x3FFF) == MMU.DTCMRegion) return MMU.ARM9_DTCM + (a & 0x3FFF);
++	return (a & 0x0F000000) == 0x02000000 ? MMU.MAIN_MEM + (a & _MMU_MAIN_MEM_MASK) : NULL;
++}
++static NOINLINE s32 cifra(s32 vuelta, s32 quedan)			// vuelta: ciclos de la anterior. Devuelve los ciclos gastados
++{
++	armcpu_t &c = NDS_ARM9;
++	const u8 *cod = MMU.MAIN_MEM + (CIFRA & _MMU_MAIN_MEM_MASK);
++	if(memcmp(cod, CIFRA_CODIGO, sizeof CIFRA_CODIGO) || memcmp(cod + 0x26, AZAR_CODIGO, sizeof AZAR_CODIGO)) return 0;
++	u32 mul, mas; memcpy(&mul, cod + 0x3E, 4); memcpy(&mas, cod + 0x42, 4);
++	u32 n = c.R[6] > c.R[4] + 1 ? c.R[6] - c.R[4] - 1 : 0;		// la ultima vuelta, normal: sale del bucle
++	n = min(n, (u32)(quedan / vuelta));
++	const u32 s = c.R[7], d = c.R[5];
++	if(!n || (d & 1) || (s & 3)) return 0;
++	u8 *ps = principal(s), *pd = principal(d);
++	if(!ps || !pd || principal(d + 2*n) != pd + 2*n || (ps + 4 > pd && ps < pd + 2*n)) return 0;
++	u32 x = T1ReadLong_guaranteedAligned(ps, 0), antes = 0, dato = 0, r = 0;
++	for(u32 i = 0; i < n; i++)
++	{
++		antes = x; x = x * mul + mas;
++		dato = T1ReadWord_guaranteedAligned(pd, 2*i);
++		r = dato ^ (x >> 16);
++		T1WriteWord(pd, 2*i, (u16)r);
++	}
++	T1WriteLong(ps, 0, x);
++	c.R[0] = r; c.R[1] = dato; c.R[2] = antes; c.R[3] = antes * mul;
++	c.R[4] += n; c.R[5] += 2*n; c.R[14] = CIFRA + 7;
++	const u32 a = c.R[4], b = c.R[6], q = a - b;			// las banderas del cmp r4, r6
++	c.CPSR.bits.N = q >> 31; c.CPSR.bits.Z = q == 0; c.CPSR.bits.C = a >= b; c.CPSR.bits.V = ((a ^ b) & (a ^ q)) >> 31;
++	return n * vuelta;
++}
++
++template<int PROCNUM, int DOBLE>
++static NOINLINE s32 armcpu_tramo(const u64 base, s32 t, const s32 fin)
++{
++	armcpu_t &c = ARMPROC;
++	s32 marca = -1; u32 marca_r4 = 0;
++	do
++	{
++		const u32 ins = c.instruction;
++		if(c.CPSR.bits.T)
++		{
++			t += thumb_instructions_set[PROCNUM][ins>>6](ins) << DOBLE;
++		}
++		else if(CONDITION(ins) == 0x0E || TEST_COND(CONDITION(ins), CODE(ins), c.CPSR))
++			t += arm_instructions_set[PROCNUM][INSTRUCTION_INDEX(ins)](ins) << DOBLE;
++		else t += 1 << DOBLE;
++		u32 pc = c.next_instruction;
++		if(c.CPSR.bits.T)
++		{
++			pc &= ~1;
++			if(PROCNUM == 0 && pc == CIFRA)
++			{
++				if(marca >= 0 && c.R[4] == marca_r4 + 1 && t > marca && t < fin)
++				{
++					const s32 g = cifra(t - marca, fin - t);
++					t += g; if(g) marca = -1; else { marca = t; marca_r4 = c.R[4]; }
++				}
++				else { marca = t; marca_r4 = c.R[4]; }
++			}
++			c.instruct_adr = pc; c.next_instruction = pc + 2; c.R[15] = pc + 4;
++			c.instruction = lee_codigo16<PROCNUM>(pc);
++		}
++		else
++		{
++			pc &= ~3;
++			c.instruct_adr = pc; c.next_instruction = pc + 4; c.R[15] = pc + 8;
++			c.instruction = lee_codigo32<PROCNUM>(pc);
++		}
++		nds_timer = base + t;
++	} while(t < fin && !sequencer.reschedule && !(c.freeze & (PROCNUM == 0 ? CPU_FREEZE_WAIT_IRQ : CPU_FREEZE_WAIT_IRQ|CPU_FREEZE_OVERCLOCK_HACK)) && !nds.freezeBus && execute);
++	return t;
++}
++
++static NOINLINE std::pair<s32,s32> armBucle(const u64 base, const s32 s32next, s32 arm9, s32 arm7)
++{
++	bool con7 = true;							// dormido hasta el final, el ARM7 ya no cuenta para la hora
++	s32 timer = min(arm9, arm7);
++	while(timer < s32next && !sequencer.reschedule && execute)
++	{
++		if(!con7 || arm9 <= timer)
++		{
++			if(!(NDS_ARM9.freeze & CPU_FREEZE_WAIT_IRQ) && !nds.freezeBus)
++				arm9 = armcpu_tramo<ARMCPU_ARM9,0>(base, arm9, con7 ? min(arm7 + ADELANTO, s32next) : s32next);
++			else
++			{
++				const s32 temp = arm9;
++				arm9 = min(s32next, arm9 + kIrqWait);
++				nds.idleCycles[0] += arm9-temp;
++				if (gxFIFO.size < 255) nds.freezeBus &= ~1;
++			}
++		}
++		if(con7 && arm7 <= timer)
++		{
++			if(!(NDS_ARM7.freeze & (CPU_FREEZE_WAIT_IRQ|CPU_FREEZE_OVERCLOCK_HACK)) && !nds.freezeBus)
++				arm7 = armcpu_tramo<ARMCPU_ARM7,1>(base, arm7, arm9 > arm7 && arm9 > timer && !sequencer.reschedule && execute ? min(arm9, s32next) : arm7);
++			else
++			{
++				const s32 temp = arm7;
++				arm7 = min(s32next, arm7 + kIrqWait);
++				nds.idleCycles[1] += arm7-temp;
++				if(arm7 == s32next) con7 = false;
++			}
++		}
++		timer = con7 ? min(arm9, arm7) : arm9;
++		nds_timer = base + timer;
++	}
++	return std::make_pair(arm9, arm7);
++}
++
+ void NDS_debug_break()
+ {
+ 	NDS_ARM9.stalled = NDS_ARM7.stalled = 1;
+@@ -2162,7 +2303,7 @@ void NDS_exec(s32 nb)
+ 				? armInnerLoop<true,true,true>(nds_timer_base,s32next,arm9,arm7)
+ 				: armInnerLoop<true,true,false>(nds_timer_base,s32next,arm9,arm7);
+ #else
+-				std::pair<s32,s32> arm9arm7 = armInnerLoop<true,true>(nds_timer_base,s32next,arm9,arm7);
++				std::pair<s32,s32> arm9arm7 = armBucle(nds_timer_base,s32next,arm9,arm7);
+ #endif
+ 
+ 			#ifdef DEVELOPER
 diff --git a/desmume/src/ROMReader.cpp b/desmume/src/ROMReader.cpp
 index 0a51dac..6f78f24 100644
 --- a/desmume/src/ROMReader.cpp

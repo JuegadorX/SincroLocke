@@ -3,7 +3,7 @@ import { borrar, borrarRom, leer, poner } from "./almacen.js";
 import { ajustes, cargarBotones, colocarBotones, guardar as guardarAjustes, panelBotones, resumenTeclado } from "./botones.js";
 import { Juego } from "./juego.js";
 import { pedir, Rechazado } from "./red.js";
-import { h, vistaLocke } from "/locke.js";
+import { h, sprite, vistaLocke } from "/locke.js";
 import { cabecera, volverALista } from "/marco.js";
 import { novedades, version } from "/novedades.js";
 
@@ -203,7 +203,10 @@ function jugar(l, clave) {
   const pantallas = ["Pantalla de arriba", "Pantalla táctil"].map(t => h("canvas", { width: 256, height: 192, "aria-label": t }));
   const tecla = (n, c) => h("div.tecla." + c, { "data-tecla": n }, n), punto = h("span.punto"), ojo = h("span.ojo"), globo = h("span.nuevos", { hidden: true }), aviso = h("p.burbuja", { role: "status", hidden: true });
   const menu = h("button.menu", { "aria-label": "Menú", onclick: () => pausa("Pausa") }, "☰", h("span.rotulo", {}, "Menú"), punto, ojo, globo);
-  const rapido = h("button.rapido", { "aria-label": "Acelerar", onclick: () => { j.acelerar(); rapido.blur(); } }, "×1");
+  // Con el dedo, al tocar: con otro dedo en la cruceta el navegador no manda el clic
+  let tocado = false;
+  const rapido = h("button.rapido", { "aria-label": "Acelerar", onpointerdown: ev => { tocado = ev.pointerType !== "mouse"; if (tocado) j.acelerar(); },
+    onclick: ev => { if (tocado && ev.detail) tocado = false; else j.acelerar(); rapido.blur(); } }, "×1");
   const barras = [];
   /** La barra de volumen. Hay una en el menú y, si caben, otra junto a él: van a la par. */
   const volumen = i => {
@@ -230,21 +233,37 @@ function jugar(l, clave) {
     texto = t;
   };
   /** Lo que no se le puede pasar al jugador: sale encima del juego, sin pararlo. */
-  const nota = h("div.recuerdo", { role: "status", hidden: true, onclick: () => quita() });
-  let relojNota = 0, regalo = null;                    // si otro aviso tapa al del regalo, vuelve a salir después
-  const quita = () => { clearTimeout(relojNota); nota.hidden = true; if (nota.classList.contains("regalo")) regalo = null; else if (regalo) recuerda("regalo", regalo); };
+  const nota = h("div.recuerdo", { role: "status", hidden: true, onclick: ev => quita(ev) });
+  let relojNota = 0, visible = null;
+  const esperan = [];                                  // regalos y menciones: si otro aviso los tapa o el juego está en pausa, salen después
+  const quita = ev => {
+    if (!ev && visible && !capa.hidden && esperan.includes(visible)) return void (relojNota = setTimeout(quita, 500));       // con el menú abierto no lo ve
+    nota.hidden = true; if (visible && esperan[0] === visible) esperan.shift(); visible = null; sigue();
+  };
+  const sigue = () => { clearTimeout(relojNota); if (esperan.length) capa.hidden ? ensena(esperan[0]) : relojNota = setTimeout(sigue, 500); };
+  const TEXTO = {
+    ruta: d => [d.repetido ? "ball" : d.hierba ? "ball" : "🎣", T.lugares[d.lugar], d.repetido ? "Pokémon repetido, puedes elegir el siguiente" : d.hierba ? "Área nueva, Pokémon no capturado" : "Área nueva, solo se puede pescar"],
+    primero: d => [sprite(d.especie), `${T.especies[d.especie]} es el que cuenta`, `Es el primero de ${T.lugares[d.lugar]}.`],
+    repetido: d => [sprite(d.especie), `${T.especies[d.especie]} está repetido`, `Ya tenías a ${T.especies[d.tenia]}. Puedes saltártelo: contará el siguiente de ${T.lugares[d.lugar]}.`],
+    regalo: d => ["🎁", "Tienes un regalo en la mochila", d.objetos.map(({ objeto: o, cuantos }) => o === 50 ? `${cuantos} Carameloraros: 10 por cada medalla.` : o === 216 ? "El Repartir Exp." : `La MT${String(o - 327).padStart(2, "0")}, que te enseña Destello.`).join(" ")],
+    movidos: d => ["🎁", d.cuantos === 1 ? "Tu Carameloraro ya está en Medicinas" : `Tus ${d.cuantos} Carameloraros ya están en Medicinas`, "Estaban en el bolsillo de Objetos por error."],
+    mencion: d => ["💬", `${d.nombre} en el chat`, d.texto],
+  };
+  const ensena = x => {
+    const [icono, titulo, texto] = TEXTO[x.tipo](x.d);
+    visible = x;
+    nota.className = "recuerdo " + x.tipo; nota.replaceChildren(h("span.icono", { "aria-hidden": "true" }, icono === "ball" ? h("i.ball", {}) : icono), h("b", {}, titulo), h("span", {}, texto)); nota.hidden = false;
+    clearTimeout(relojNota); relojNota = setTimeout(quita, Math.min(9000 + 60 * Math.max(0, texto.length - 80), 20000));
+  };
   const recuerda = (tipo, d) => {
     if (!T) return;
-    const lugar = T.lugares[d.lugar], es = n => T.especies[n], [titulo, texto] = {
-      ruta: () => [`${lugar}: te falta el Pokémon`, (d.repetido ? "El que te salió era repetido, así que cuenta el siguiente." : "El primero que salga es el que cuenta.") + (d.hierba ? "" : " Aquí solo salen en el agua.")],
-      primero: () => [`${es(d.especie)} es el que cuenta`, `Es el primero de ${lugar}. ¡A por él!`],
-      repetido: () => [`${es(d.especie)} está repetido`, `Ya tenías a ${es(d.tenia)}. Puedes saltártelo: contará el siguiente de ${lugar}.`],
-      regalo: () => ["Tienes un regalo en la mochila", d.objetos.map(({ objeto: o, cuantos }) => o === 50 ? `${cuantos} Carameloraros: 10 por cada medalla.` : o === 216 ? "El Repartir Exp." : `La MT${String(o - 327).padStart(2, "0")}, que te enseña Destello.`).join(" ")],
-    }[tipo]();
-    nota.className = "recuerdo " + tipo; nota.replaceChildren(h("b", {}, titulo), h("span", {}, texto)); nota.hidden = false;
-    if (tipo === "regalo") regalo = d;
-    clearTimeout(relojNota); relojNota = setTimeout(quita, 9000);
+    const x = { tipo, d };
+    if (tipo === "ruta" || tipo === "primero" || tipo === "repetido") return ensena(x);
+    esperan.push(x);
+    if (!visible) sigue();
   };
+  /** Ha abierto el chat: las menciones ya las ha leído. */
+  const leidas = () => { esperan.splice(0, esperan.length, ...esperan.filter(x => x.tipo !== "mencion")); if (visible?.tipo === "mencion") quita(true); };
   const volver = () => { partida = null; alLocke(l.id); };
   const dejar = async () => { j.parar(); capa.replaceChildren(h("section.panel", {}, h("p", { role: "status" }, "Guardando y enviando…"))); capa.hidden = false; await j.salir(); volver(); };
   const pausa = titulo => {
@@ -264,7 +283,7 @@ function jugar(l, clave) {
   const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
     ev.target.disabled = true;
     try {
-      const v = await verLocke(l.id, { botones: () => [h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego")] }, n => j.envio.lee(n));
+      const v = await verLocke(l.id, { botones: () => [h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego")] }, n => { j.envio.lee(n); leidas(); });
       ev.target.disabled = false;
       capa.replaceChildren(h("div.mirador", {}, v.nodo)); capa.scrollTop = 0;
     } catch (e) { ev.target.disabled = false; capa.querySelector("[role=status]").textContent = e.message; }
@@ -275,7 +294,7 @@ function jugar(l, clave) {
   };
   const corta = () => { capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Partida abierta en otro sitio"), h("p", {}, "La has abierto en otro dispositivo o pestaña, así que aquí se ha parado."), h("button.principal", { onclick: volver }, "Volver"))); capa.hidden = false; };
   // Tiene que nacer dentro de la pulsación para que el iPhone deje sonar
-  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat, recuerda });
+  const j = new Juego({ locke: l, clave, token: sesion.token, lienzos: pantallas, zona, avisa, para: () => pausa("En pausa"), corta, alAcelerar: n => { rapido.textContent = "×" + n; rapido.classList.toggle("activo", n > 1); }, alMirar, alChat, alMencion: m => recuerda("mencion", m), recuerda });
   const consola = h("div.consola", {}, h("div.pantallas", {}, pantallas, nota), aviso, zona, capa);
   const despeja = () => { consola.classList.toggle("despejada", ajustes.ocultos); j.mandos.configurar(); };
   vista.replaceChildren(consola);

@@ -216,6 +216,17 @@ def test_cuenta_los_mensajes_nuevos_de_los_demas(t):
     assert [solo(r(x, 104)) for x in ("", "-1", "x", "9" * 30, "²")] == [{}] * 5 and "nuevos" not in t.manda(envio(tiempo=105)).json()
 
 
+def test_menciones(t):
+    from servidor.app import menciona
+    assert all(menciona(x, "Ana") for x in ("@ana hola", "eh, @ANA!", "(@Ana)", "@ana- ven", "@everyone", "ojo @all", "@todos"))
+    assert not any(menciona(x, "Ana") for x in ("ana", "@anabel", "@ana-2", "a@ana.es", "@@ana", "@ ana", "@al"))
+    D, C = f"/api/cliente/lockes/{t.id}/datos?leido=", f"/api/lockes/{t.id}/chat"
+    for quien, x in ((t.eva, "@ana ven"), (t.eva, "nada"), (t.eva, "@eva yo"), (t.ana, "@all mío"), (t.eva, "@everyone <b>ya</b>")):
+        assert quien.post(C, json=dict(texto=x)).status_code == 200
+    r = lambda leido, tiempo: [(x["id"], x["nombre"], x["texto"]) for x in t.lanz.post(D + leido, json=envio(tiempo=tiempo)).json()["menciones"]]
+    assert r("0", 101) == [(1, "eva", "@ana ven"), (5, "eva", "@everyone <b>ya</b>")] and r("1", 102) == [(5, "eva", "@everyone <b>ya</b>")] and r("5", 103) == []
+
+
 # --- otra ROM compatible ---
 
 def test_cambiar_roms(m, monkeypatch, capsys):       # noqa: F811

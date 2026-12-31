@@ -1,5 +1,5 @@
 """Servidor de Sincrolocke. Escucha solo en 127.0.0.1; Tailscale Funnel pone delante el HTTPS."""
-import asyncio, contextlib, hashlib, json, logging, mimetypes, os, secrets, time
+import asyncio, contextlib, hashlib, json, logging, mimetypes, os, re, secrets, time
 from urllib.parse import urlsplit
 
 from starlette.applications import Starlette
@@ -29,6 +29,8 @@ MAX_CUENTAS = 200                             # el registro es abierto: que nadi
 MAGIA = b"SLKP1\n"
 SAV = 512 * 1024
 MAX_PARTIDA = 12 * 2**20                     # un punto guardado comprimido ocupa unos 2 MB
+ARROBA = re.compile(r"(?<![A-Za-z0-9_@-])@([A-Za-z0-9_-]{3,20})(?![A-Za-z0-9_-])")
+A_TODOS = {"everyone", "all", "todos"}
 MAX_MENSAJES = 1000                           # del chat de cada locke: al pasarse, se van los más antiguos
 MAX_DISPOSITIVOS = 5                          # por cuenta: ordenador, móvil…
 
@@ -45,6 +47,12 @@ CSP_JUGAR = ("default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-s
            "manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("application/manifest+json", ".webmanifest")
+
+
+def menciona(texto, nombre):
+    """¿Lleva una @ para ese usuario o para todos?"""
+    a = {x.lower() for x in ARROBA.findall(texto)}
+    return bool((a | {x.rstrip("-_") for x in a}) & (A_TODOS | {nombre.lower()}))
 
 
 class Seguro:
@@ -662,6 +670,9 @@ def crear_app(carpeta, hosts=()):
         leido = req.query_params.get("leido", "")
         if not (leido.isascii() and leido.isdigit() and len(leido) < 16):
             return JSONResponse(dice)
+        # ... y los que le mencionan, para enseñárselos encima del juego
+        con_arroba = db.todo("SELECT m.id,u.nombre,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? AND m.id>? AND m.usuario<>? AND m.texto LIKE '%@%' ORDER BY m.id DESC LIMIT 20", l["id"], int(leido), u["id"])
+        dice["menciones"] = [x for x in reversed(con_arroba) if menciona(x["texto"], u["nombre"])][-5:]
         return JSONResponse(dict(dice, **db.uno("SELECT (SELECT COALESCE(max(id),0) FROM mensajes WHERE locke=?1) ultimo,(SELECT count(*) FROM mensajes WHERE locke=?1 AND id>?2 AND usuario<>?3) nuevos", l["id"], int(leido), u["id"])))
 
     # Las partidas son privadas: cada uno solo llega a la suya. El servidor no las abre, solo las guarda.

@@ -32,6 +32,7 @@ cc libretro-common/encodings/encoding_utf utf
 em++ $opc -c "$aqui/puente.cpp" -o "$obra/o/puente.o"
 em++ -O3 -flto -msimd128 -sUSE_ZLIB=1 $(for f in $fuentes; do echo "$obra/o/${f//\//_}.o"; done) "$obra/o/puente.o" "$obra/o/utf.o" -o "$aqui/../servidor/web/jugar/emu/ds.js" --no-entry \
   -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,worker,node -sDYNAMIC_EXECUTION=0 -sALLOW_MEMORY_GROWTH -sINITIAL_MEMORY=335544320 -sMAXIMUM_MEMORY=1073741824 \
-  -sSTACK_SIZE=1048576 -sMALLOC=emmalloc -sEXPORTED_RUNTIME_METHODS=HEAPU8 -sEXPORT_NAME=DS
+  -sSTACK_SIZE=1048576 -sMALLOC=emmalloc -sEXPORTED_RUNTIME_METHODS=HEAPU8 -sEXPORT_NAME=DS \
+  -sBINARYEN_EXTRA_PASSES=--one-caller-inline-max-function-size=1      # sin juntarlo todo en una función enorme, que los móviles optimizan peor
 cp "$obra/desmume-wasm/desmume/COPYING" "$aqui/../servidor/web/jugar/emu/COPYING"
 ls -l "$aqui/../servidor/web/jugar/emu"

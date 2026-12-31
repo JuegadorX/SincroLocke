@@ -33,6 +33,21 @@ export function ganaLocal(l, r) {
 
 export const gzip = async (d, F = CompressionStream) => new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new F("gzip"))).arrayBuffer());
 export const gunzip = d => gzip(d, DecompressionStream);
+let hilo;
+/** Como gzip, pero sin parar el juego. Si el navegador no puede, se hace aquí mismo. */
+export async function gzipAparte(d) {
+  let z = null;
+  try {
+    hilo ??= new Worker(new URL("./gz.js", import.meta.url));
+    z = await new Promise(si => {
+      const c = new MessageChannel();
+      c.port1.onmessage = e => { si(e.data); c.port1.close(); };
+      hilo.addEventListener("error", () => si(null), { once: true });
+      hilo.postMessage([d, c.port2], [c.port2]);
+    });
+  } catch {}
+  return z ? new Uint8Array(z) : gzip(d);
+}
 
 /** Punto guardado ↔ bytes: longitud, ficha en JSON y estado comprimido. */
 export function empaquetar({ datos, ...ficha }) {

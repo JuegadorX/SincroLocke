@@ -5,8 +5,8 @@ import { pedir, SinRed } from "./red.js";
 const deRegalos = s => s.tipo === "regalo" || s.tipo === "gastada";
 
 export class Envio {
-  constructor({ id, clave, token, avisa, corta, alChat = () => {}, alDecir = () => {} }) {
-    Object.assign(this, { alChat, alDecir, kChat: "chat/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
+  constructor({ id, clave, token, avisa, corta, alChat = () => {}, alMencion = () => {}, alDecir = () => {} }) {
+    Object.assign(this, { alChat, alMencion, alDecir, kChat: "chat/" + clave, kMencion: "mencion/" + clave, ruta: `/cliente/lockes/${id}/datos`, k: "cola/" + clave, token, avisa, corta, turno: undefined, cola: [], estado: null, cajas: null, seguido: false, cortado: false, fin: false });
     this.mandado = { fijo: null, cajas: null, t: -Infinity };
     this.despierta = () => {};
   }
@@ -14,6 +14,7 @@ export class Envio {
   async abrir() {
     const c = await leer(this.k);
     this.leido = await leer(this.kChat);
+    this.mencion = await leer(this.kMencion) || 0;      // la última que ya ha salido en pantalla
     if (Array.isArray(c)) this.cola = c.slice(0, 2000);
     this.ciclo();
   }
@@ -40,7 +41,12 @@ export class Envio {
     if (!urgente && cajas && cajas !== this.mandado.cajas) datos.cajas = cajas;
     const r = await pedir(`${this.ruta}?leido=${this.leido ?? 0}`, { token: this.token, datos, urgente });
     if (this.leido === undefined) this.lee(r.ultimo || 0);        // la primera vez, lo que ya había no cuenta como nuevo
-    else this.alChat(r.nuevos || 0);
+    else {
+      this.alChat(r.nuevos || 0);
+      const m = urgente ? [] : (r.menciones || []).filter(x => x.id > Math.max(this.mencion, this.leido));
+      m.forEach(this.alMencion);
+      if (m.length) { this.mencion = m.at(-1).id; poner(this.kMencion, this.mencion).catch(() => {}); }
+    }
     this.mandado = { fijo: fijo(estado), cajas: datos.cajas || this.mandado.cajas, t: performance.now() };
     this.seguido = true;
     const enviados = new Set(sucesos);
