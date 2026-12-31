@@ -117,6 +117,10 @@ node herramientas/aprende.mjs aprende.json carpeta_con_las_roms
 sudo sincrolocke-gestion aprende < aprende.json          # en el servidor
 ```
 
+### Calculadora de daño
+
+En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de cualquiera o puestos a mano, y sale cuánto se quitan con cada ataque y en cuántos golpes caen. Se pueden cambiar el nivel, los PS, los estados, las subidas de estadísticas y el clima. Usa la potencia de los ataques de vuestra ROM y tiene dos reglas: las de HeartGold y las de Showdown, para los torneos. Las cuentas se han comparado con el simulador de Pokémon Showdown, y `tests/danos.json` guarda una muestra.
+
 ### SOT y torneos en Showdown
 
 Cada tarjeta lleva el **SOT** del equipo (*strength of team*), un número al estilo ELO: `800 · log10(suma) − 500`, donde la suma son las seis estadísticas de cada Pokémon vivo del equipo, con su nivel, IV, EV y naturaleza y las estadísticas base de la generación de la ROM. Un equipo recién empezado ronda los 1000 puntos, y tener el doble de estadísticas que otro son unos 240 más. No cuenta tipos, movimientos ni habilidades. Las tarjetas y las columnas van de más a menos SOT. El cálculo está en `servidor/fuerza.py`.
@@ -203,4 +207,4 @@ El emulador ya va compilado en `servidor/web/jugar/emu/`. Para rehacerlo hace fa
 
 MIT, salvo el emulador: `emulador/` y `servidor/web/jugar/emu/` derivan de DeSmuME y son GPL-2.0-or-later ([texto](servidor/web/jugar/emu/COPYING)). El código fuente de lo compilado es el commit de desmume-wasm que indica `emulador/compilar.sh`, más `arreglos.patch` y `puente.cpp`.
 
-Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos y los gritos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites) y [PokeAPI/cries](https://github.com/PokeAPI/cries). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.
+La calculadora de daño sigue las cuentas de [Pokémon Showdown](https://github.com/smogon/pokemon-showdown), también MIT. Las estructuras de memoria salen de la documentación de [pret/pokeheartgold](https://github.com/pret/pokeheartgold). Los dibujos y los gritos los carga el navegador desde [PokeAPI/sprites](https://github.com/PokeAPI/sprites) y [PokeAPI/cries](https://github.com/PokeAPI/cries). Proyecto de aficionados sin relación con Nintendo, Game Freak ni The Pokémon Company.

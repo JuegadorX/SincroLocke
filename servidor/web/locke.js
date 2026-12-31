@@ -1,6 +1,8 @@
 // La vista de un locke: jugadores, rutas, niveles, cementerio, cajas, historial y chat. La usan la web (app.js) y la app para jugar (jugar/app.js).
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { esPara, sugerencias, trozos } from "/menciones.js";
+import { TIPOS, tiposDe } from "./calcula.js";
+import { calculadora } from "./calculadora.js";
 import { visor } from "./directo.js";
 import { pendientes, pestanaTorneos, trofeos } from "./torneo.js";
 
@@ -43,12 +45,15 @@ async function verShowdown(j, equipo) {
   const area = h("textarea", { readOnly: true, rows: 12, value: texto, "aria-label": "Equipo para Showdown", spellcheck: false });
   ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`), equipo && h("p.suave", {}, "Es el que tenía al empezar el torneo."),
     texto ? [area, copiar, h("ol.pasos", {},
-      h("li", {}, "En ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), ", abre Teambuilder, crea un equipo, pulsa Import/Export y pega el texto."),
-      h("li", {}, "Poneos los dos un nombre en «Choose name». Uno pulsa «Find a user», escribe el nombre del otro y pulsa «Challenge»."),
-      h("li", {}, "En «Format», busca «custom game». Solo aparece al retar a alguien: en la portada y en el Teambuilder no está."),
+      h("li", {}, "Abre ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), " y ponte nombre en «Choose name»."),
+      h("li", {}, "En Teambuilder, crea un equipo, dale a importar, pega el texto tal cual y pulsa importar otra vez."),
+      h("li", {}, "Sal de ahí. Da igual el formato que tenga el equipo y que «Validate» dé error."),
+      h("li", {}, "En «Find a user», escribe el nombre del otro y pulsa «Challenge»."),
+      h("li", {}, "En «Format», busca «custom game», que solo sale al retar."),
       j.gen ? h("li", {}, "Elige ", formato(j.gen), ". Es el que usa las mismas estadísticas y movimientos que vuestra ROM.")
         : j.gen === 0 ? h("li.error", {}, "Vuestra ROM tiene las estadísticas base aleatorias y Showdown no puede copiarlas. Lo demás sí es exacto. Elige ", formato(9), ".")
-        : h("li", {}, "Si al randomizar actualizasteis estadísticas y movimientos, elige ", formato(9), ". Si no, ", formato(4), "."))]
+        : h("li", {}, "Si al randomizar actualizasteis estadísticas y movimientos, elige ", formato(9), ". Si no, ", formato(4), "."),
+      h("li", {}, "Debajo, elige tu equipo y manda el reto."))]
       : h("p", {}, "Ahora mismo no tiene ningún Pokémon vivo en el equipo."),
     avisos.length > 0 && h("ul.pasos", {}, avisos.map(x => h("li.suave", {}, x))),
     h("button", { onclick: () => ficha.close() }, "Cerrar")));
@@ -69,7 +74,6 @@ const EVOLUCIONA = { 1: () => AMISTAD, 2: () => AMISTAD + ", de día", 3: () => 
   18: o => `al subir de nivel de día, llevando ${conObjeto(o)}`, 19: o => `al subir de nivel de noche, llevando ${conObjeto(o)}`, 20: x => `al subir de nivel sabiendo ${T.movimientos[x]}`, 21: x => `al subir de nivel con ${especie(x)} en el equipo`,
   22: n => `al nivel ${n}, solo machos`, 23: n => `al nivel ${n}, solo hembras`, 24: () => "en un sitio que no existe en este juego", 25: () => "en un sitio que no existe en este juego", 26: () => "en un sitio que no existe en este juego" };
 const familias = new Map(), saberes = new Map();
-const TIPOS = ["Normal", "Lucha", "Volador", "Veneno", "Tierra", "Roca", "Bicho", "Fantasma", "Acero", "???", "Fuego", "Agua", "Planta", "Eléctrico", "Psíquico", "Hielo", "Dragón", "Siniestro"];
 const NATURALEZA = ["Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."];
 const queNaturaleza = n => n % 6 ? `+10 % ${NATURALEZA[n / 5 | 0]}, −10 % ${NATURALEZA[n % 5]}` : "No cambia ninguna estadística";
 /** Qué hacen ataques y habilidades en la ROM de ese jugador. Se pide una vez por jugador. */
@@ -176,6 +180,7 @@ function verFicha(u, m) {
   ficha.replaceChildren(h("div.ficha", {},
     h("div.retrato", {}, sprite(m.especie, !!f, m.shiny), h("div", {}, h("h2", {}, m.mote || especie(m.especie)),
       h("p.suave", {}, `${especie(m.especie)}, nivel ${m.nivel}${["♂", "♀", ""][m.genero] ? " " + ["♂", "♀"][m.genero] : ""}${m.shiny ? ", variocolor" : ""}`),
+      !m.huevo && h("div.chapas", { "aria-label": "Tipos" }, [...new Set(tiposDe(T, m.especie, m.forma))].map(t => chapaTipo([t]))),
       f && h("p.error", {}, `Murió en ${lugar(f.lugar)}`))),
     h("dl", {}, m.ps_max !== undefined && [h("dt", {}, "PS"), ps], d("Naturaleza", [T.naturalezas[m.naturaleza], h("small", {}, queNaturaleza(m.naturaleza))]), d("Habilidad", [T.habilidades[m.habilidad] || "—", habil]),
       d("Objeto", m.objeto ? T.objetos[m.objeto] || "—" : "Ninguno"), d("Conseguido en", `${lugar(m.lugar)}${m.nivel_captura ? `, a nivel ${m.nivel_captura}` : ""}`)),
@@ -385,7 +390,9 @@ const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.suceso
 
 const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: soloDia, refrescar: refrescarYa, chapa: (u, n) => h("span.chapa" + color(u), {}, n),
   showdown: (j, equipo) => verShowdown({ ...j, gen: datos.jugadores.find(x => x.id === j.id)?.gen ?? null }, equipo).catch(x => alert(x.message)) }, datos);
-const PESTANAS = { rutas: ["Rutas", rutas], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
+let calc = null;
+const danos = () => { calc ??= calculadora({ h, T, sprite, datos: () => datos, saber, vivo: (u, m) => !muerto(u, m.uid), nombre: unMon, cajas: async u => (await api(`/lockes/${id}/cajas/${u}`)).flatMap(x => x.mons) }); calc.actualiza(); return calc.nodo; };
+const PESTANAS = { rutas: ["Rutas", rutas], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], calculadora: ["Calculadora", danos], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
 
 // --- chat ---
 const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Mensaje o @alguien", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" }), sugiere = h("div.sugiere", { role: "listbox", "aria-label": "Mencionar a", hidden: true });
@@ -462,7 +469,8 @@ function pintarLocke() {
   pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, PENDIENTE[k]?.() > 0 && h("span.cuenta", { "aria-label": `${PENDIENTE[k]()} por contestar` }, PENDIENTE[k]()))));
   pestanas.scrollLeft = x;
   if (puesta !== pestana) { puesta = pestana; const a = pestanas.querySelector("[aria-selected=true]"); a && (pestanas.scrollLeft = a.offsetLeft - 40); }
-  hoja.replaceChildren(PESTANAS[pestana][1]());
+  const nueva = PESTANAS[pestana][1]();
+  if (hoja.firstChild !== nueva) hoja.replaceChildren(nueva);           // la calculadora es siempre la misma: moverla cerraría lo que se esté eligiendo
   chat.hidden = false;
   pintarChat();
   repasarFicha();
