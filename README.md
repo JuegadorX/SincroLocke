@@ -119,7 +119,7 @@ sudo sincrolocke-gestion aprende < aprende.json          # en el servidor
 
 ### Calculadora de daño
 
-En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de cualquiera o puestos a mano, y sale cuánto se quitan con cada ataque y en cuántos golpes caen. Se pueden cambiar el nivel, los PS, los estados, las subidas de estadísticas y el clima. Usa la potencia de los ataques de vuestra ROM y tiene dos reglas: las de HeartGold y las de Showdown, para los torneos. Las cuentas se han comparado con el simulador de Pokémon Showdown, y `tests/danos.json` guarda una muestra.
+En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de cualquiera o puestos a mano, y sale cuánto se quitan con cada ataque y en cuántos golpes caen, además de a qué tipos es débil cada uno y por cuánto. Se pueden cambiar el nivel, los PS, los estados, las subidas de estadísticas y el clima. Usa la potencia de los ataques de vuestra ROM y tiene dos reglas: las de HeartGold y las de Showdown, para los torneos. Las cuentas se han comparado con el simulador de Pokémon Showdown, y `tests/danos.json` guarda una muestra.
 
 ### SOT y torneos en Showdown
 

@@ -1,10 +1,11 @@
 // La pestaña «Calculadora»: cuánto se quitan dos Pokémon, sean de quien sean o puestos a mano. Las cuentas están en calcula.js.
-import { TIPOS, estadisticas, golpe, rapidez, tiposDe } from "./calcula.js";
+import { TIPOS, debilidades, estadisticas, golpe, rapidez, tiposDe } from "./calcula.js";
 
 const A_MANO = "mano", EST = ["PS", "Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."], CORTO = ["PS", "At.", "Def.", "Vel.", "At. E.", "Def. E."];
 const ESTADOS = [["", "Ninguno"], ["quemado", "Quemado"], ["envenenado", "Envenenado"], ["paralizado", "Paralizado"], ["dormido", "Dormido"], ["congelado", "Congelado"]];
 const CLIMAS = [["", "Normal"], ["sol", "Sol"], ["lluvia", "Lluvia"], ["arena", "Tormenta de arena"], ["granizo", "Granizo"]];
 const EFICACIA = { 4: "Supereficaz (×4)", 2: "Muy eficaz (×2)", .5: "Poco eficaz (×½)", .25: "Muy poco eficaz (×¼)" };
+const VECES = { .5: "½", .25: "¼", .125: "⅛" };
 const plano = x => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim(), entre = (x, a, b, si) => Number.isFinite(x = parseInt(x, 10)) ? Math.min(b, Math.max(a, x)) : si;
 const pct = x => x >= .9995 ? 100 : Math.max(1, Math.min(99, Math.round(x * 100)));
 
@@ -22,7 +23,7 @@ export function calculadora(P) {
     const l = { u: null, m: null, nivel: null, ps: null, estado: "", sube: [0, 0, 0, 0, 0, 0], reflejo: false, pantalla: false, cajas: [], mano: null };
     const deQuien = h("select", { "aria-label": "De quién", onchange: () => { l.u = deQuien.value === A_MANO ? A_MANO : +deQuien.value; elegirDe(); } });
     const cual = h("select", { "aria-label": "Pokémon", onchange: () => pon(suyos().find(m => m.uid === cual.value)) });
-    const cuerpo = h("div.caja", {}), numeros = h("div.numeros"), chapas = h("div.chapas");
+    const cuerpo = h("div.caja", {}), numeros = h("div.numeros"), flojo = h("div.flojo"), chapas = h("div.chapas");
     const equipo = () => P.datos().jugadores.find(j => j.id === l.u)?.estado?.equipo || [], suyos = () => [...equipo(), ...l.cajas], vale = m => !m.huevo && P.vivo(l.u, m);
     let firma = "";
     const opciones = () => {
@@ -58,7 +59,7 @@ export function calculadora(P) {
         mano && h("label", {}, "Objeto", conLista("objetos", m.objeto ? T.objetos[m.objeto] : "", "Ninguno", cambia("objeto"))),
         mano && h("div.campos.ataques", { role: "group", "aria-label": "Ataques" }, m.movs.map((x, i) => conLista("movimientos", x ? T.movimientos[x] : "", `Ataque ${i + 1}`, cambia("movs", i)))),
         mano && h("div.campos", {}, num("IV, en todo", m.ivs[0], 0, 31, x => m.ivs.fill(x ?? 15)), num("EV, en todo", m.evs[0], 0, 255, x => m.evs.fill(x ?? 0))),
-        numeros,
+        numeros, flojo,
         h("details", {}, h("summary", {}, "En mitad de un combate"), h("div.caja", {},
           h("label", {}, "Estado", h("select", { onchange: e => { l.estado = e.target.value; calcular(); } }, op(ESTADOS, l.estado))),
           h("div.campos.subidas", {}, [1, 2, 4, 5, 3].map(i => h("label", {}, EST[i], h("select", { onchange: e => { l.sube[i] = +e.target.value; calcular(); } }, op(Array.from({ length: 13 }, (_, n) => [6 - n, n === 6 ? "Igual" : n < 6 ? `+${6 - n}` : `−${n - 6}`]), l.sube[i]))))),
@@ -68,11 +69,14 @@ export function calculadora(P) {
     /** Con lo elegido, el Pokémon tal y como lo quiere calcula.js. */
     l.listo = r => {
       const m = l.m && { ...l.m, nivel: l.nivel ?? l.m.nivel };
-      if (!m?.especie || !G) { numeros.replaceChildren(); return null; }
+      if (!m?.especie || !G) { numeros.replaceChildren(); flojo.replaceChildren(); return null; }
       const est = estadisticas(G, m, genDe(l)), ps = Math.min(l.ps ?? est[0], est[0]), tipos = tiposDe(T, m.especie, m.forma, r);
       l.psCampo.querySelector("input").placeholder = `Todos (${est[0]})`;
       chapas.replaceChildren(...[...new Set(tipos)].map(t => h("span.tipo.t" + t, {}, TIPOS[t])));
       numeros.replaceChildren(...est.map((x, i) => h("span", { title: EST[i] }, h("small", {}, CORTO[i]), h("b.num", {}, x))));
+      const d = debilidades({ ...m, tipos }, r), sin = debilidades({ ...m, tipos, habilidad: 0 }, r), cuanto = new Map(sin);
+      const linea = (t, vale) => { const x = d.filter(([, n]) => vale(n)); return x.length > 0 && h("p", {}, h("span", {}, t), x.map(([y, n]) => h("span.par", {}, h("span.tipo.t" + y, {}, TIPOS[y]), n > 0 && h("b.num", {}, "×" + (VECES[n] || n.toLocaleString("es-ES")))))); };
+      flojo.replaceChildren(...[linea("Débil a", n => n > 1) || h("p", {}, h("span", {}, "Débil a"), "nada"), linea("Resiste", n => n > 0 && n < 1), linea("Inmune a", n => !n), d.some(([y, n]) => cuanto.get(y) !== n) && h("small", {}, `Contando su habilidad, ${T.habilidades[m.habilidad]}.`)].filter(Boolean));
       return { ...m, est, ps, tipos, amistad: m.amistad ?? 70, estado: l.estado, sube: l.sube, peso: G.pesos[m.especie], reflejo: l.reflejo, pantalla: l.pantalla };
     };
     l.actualiza = () => {

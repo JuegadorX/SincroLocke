@@ -469,8 +469,13 @@ function pintarLocke() {
   pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, PENDIENTE[k]?.() > 0 && h("span.cuenta", { "aria-label": `${PENDIENTE[k]()} por contestar` }, PENDIENTE[k]()))));
   pestanas.scrollLeft = x;
   if (puesta !== pestana) { puesta = pestana; const a = pestanas.querySelector("[aria-selected=true]"); a && (pestanas.scrollLeft = a.offsetLeft - 40); }
-  const nueva = PESTANAS[pestana][1]();
-  if (hoja.firstChild !== nueva) hoja.replaceChildren(nueva);           // la calculadora es siempre la misma: moverla cerraría lo que se esté eligiendo
+  // La calculadora es siempre la misma, y lo que no ha cambiado se deja quieto: rehacerlo cortaría lo que se esté eligiendo o moviendo. Las cajas se rellenan después, así que van siempre
+  const nueva = PESTANAS[pestana][1](), vieja = hoja.firstChild;
+  if (vieja !== nueva && (pestana === "cajas" || !vieja?.isEqualNode(nueva))) {
+    const iba = hoja.dataset.de === pestana ? [...hoja.querySelectorAll(".tabla")].map(t => t.scrollLeft) : [];
+    hoja.replaceChildren(nueva); hoja.dataset.de = pestana;
+    hoja.querySelectorAll(".tabla").forEach((t, i) => iba[i] && t.scrollTo({ left: iba[i], behavior: "instant" }));
+  }
   chat.hidden = false;
   pintarChat();
   repasarFicha();

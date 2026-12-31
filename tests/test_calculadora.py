@@ -40,3 +40,20 @@ console.log(JSON.stringify([g([33, 0, 0, 40]).tumba, g([33, 0, 0, 40], { ps: 1 }
     desde, seguro, p = r[0]
     assert 1 < desde <= seguro and 0 < p <= 1 + 1e-9
     assert r[1] == [1, 1, r[1][2]] and r[2:] == [None, "No le afecta", "De 2 a 5 golpes", "Depende del golpe que reciba"]
+
+
+def test_debilidades():
+    """Lo que dice de cada tipo tiene que cuadrar con lo que quita un ataque de ese tipo."""
+    guion = LEE + """
+const p = (tipos, habilidad = 0, objeto = 0) => C.debilidades({ tipos, habilidad, objeto }, casos).filter(([, x]) => x !== 1);
+console.log(JSON.stringify([p([13, 13]), p([6, 2])[0], p([14, 14], 116).slice(0, 3), p([13, 13], 26), p([13, 13], 26, 278), p([0, 0], 25).filter(([, x]) => x)]));"""
+    r = node(guion, "../calcula.js", WEB, entrada=4)
+    assert r == [[[4, 2], [2, .5], [8, .5], [13, .5]], [5, 4], [[6, 1.5], [7, 1.5], [17, 1.5]], [[2, .5], [8, .5], [13, .5], [4, 0]], [[4, 2], [2, .5], [8, .5], [13, .5]], [[1, 2]]]
+    compara = LEE + """
+const est = [300, 200, 200, 200, 200, 200], b = { especie: 16, nivel: 50, objeto: 0, amistad: 70, genero: 2, ivs: Array(6).fill(15), est, ps: 300, estado: "", sube: [0, 0, 0, 0, 0, 0], peso: 100 }, mal = [];
+for (const g of [4, 9]) for (const h of [0, 10, 11, 18, 25, 26, 31, 47, 78, 85, 87, 111, 114, 116]) for (let i = 0; i < 18; i++) for (let j = i; j < 18; j++) if (i !== 9 && j !== 9) {
+  const d = { ...b, tipos: [i, j], habilidad: h };
+  for (const [t, x] of C.debilidades(d, g)) { const r = C.golpe({ ...b, tipos: [9, 9], habilidad: 0 }, d, [33, t, 0, 100], g), z = r.eficacia ? r.max / 46 : 0; if (Math.abs(z - x) > .06 * Math.max(1, x)) mal.push([g, h, i, j, t, x, z]); }
+}
+console.log(JSON.stringify(mal.slice(0, 5)));"""
+    assert node(compara, "../calcula.js", WEB, entrada=0) == []

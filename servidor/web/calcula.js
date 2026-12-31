@@ -21,6 +21,23 @@ export function tiposDe(T, especie, forma = 0, reglas = 4) {
 /** Cuánto le hace un tipo a otro. */
 export const contra = (a, d, reglas) => reglas < 6 && (a === HADA || d === HADA) ? 1 : reglas < 6 && d === ACERO && (a === FANTASMA || a === 17) ? .5 : TABLA[a][d];
 
+/** Los tipos que no le hacen nada por su habilidad. */
+const absorbe = (hab, tipo, reglas) => ({ [ELECTRICO]: [10, 78, reglas >= 5 && 31], [AGUA]: [11, 87, reglas >= 5 && 114], [FUEGO]: [18], [TIERRA]: [26] })[tipo]?.includes(hab) ?? false;
+/** Lo que le hace cada tipo, contando su habilidad y si lleva Bola Férrea: [tipo, por cuánto], de más a menos. */
+export function debilidades(p, reglas) {
+  const hab = p.habilidad, enTierra = p.habilidad !== 103 && p.objeto === 278;
+  return TIPOS.map((_, t) => {
+    if (t === NINGUNO || t === HADA && reglas < 6) return null;
+    let x = [...new Set(p.tipos)].reduce((s, d) => s * (contra(t, d, reglas) || (enTierra && t === TIERRA ? 1 : 0)), 1);
+    if (enTierra && t === TIERRA && reglas >= 5 && p.tipos.includes(VOLADOR)) x = 1;
+    if (absorbe(hab, t, reglas) && !(t === TIERRA && enTierra) || hab === 25 && x <= 1) x = 0;
+    if (hab === 47 && (t === FUEGO || t === HIELO) || hab === 85 && t === FUEGO) x /= 2;
+    if (hab === 87 && t === FUEGO) x *= 1.25;
+    if ((hab === 111 || hab === 116) && x > 1) x *= .75;
+    return [t, x];
+  }).filter(Boolean).sort((a, b) => b[1] - a[1]);
+}
+
 const FORMAS = { "386/1": [50, 180, 20, 150, 180, 20], "386/2": [50, 70, 160, 90, 70, 160], "386/3": [50, 95, 90, 180, 95, 90], "413/1": [60, 79, 105, 36, 59, 85], "413/2": [60, 69, 95, 36, 69, 95],
   ...Object.fromEntries([1, 2, 3, 4, 5].map(i => ["479/" + i, [50, 65, 107, 86, 105, 107]])), "487/1": [150, 120, 100, 90, 120, 100], "492/1": [100, 103, 75, 127, 120, 75] };
 /** Lo mismo que `estadisticas` en fuerza.py. Orden del juego: PS, Ataque, Defensa, Velocidad, At. Esp., Def. Esp. */
@@ -88,8 +105,7 @@ export function golpe(a, d, mov, reglas, { clima: cielo = "", critico = false } 
   for (const t of new Set(d.tipos)) { const x = contra(tipo, t, reglas); eficacia *= x || (aTierra && tipo === TIERRA || alma ? 1 : 0); }
   if (aTierra && tipo === TIERRA && reglas >= 5 && d.tipos.includes(VOLADOR)) eficacia = 1;
   if (!eficacia) return nada("No le afecta");
-  if (tipo === TIERRA && defensa === 26 && !aTierra) return nada("No le afecta por su habilidad");
-  if ({ [ELECTRICO]: [10, 78, reglas >= 5 && 31], [AGUA]: [11, 87, reglas >= 5 && 114], [FUEGO]: [18] }[tipo]?.includes(defensa) || defensa === 43 && SONIDO.includes(id) || defensa === 6 && (id === 120 || id === 153)
+  if (absorbe(defensa, tipo, reglas) && !(tipo === TIERRA && aTierra) || defensa === 43 && SONIDO.includes(id) || defensa === 6 && (id === 120 || id === 153)
     || defensa === 25 && eficacia <= 1 && tipo !== NINGUNO) return nada("No le afecta por su habilidad");
   if (id === 138 && d.estado !== "dormido") return nada("Solo si el rival está dormido");
 
