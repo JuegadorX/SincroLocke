@@ -166,7 +166,7 @@ export class Juego {
     this.marcha = true; this.antes = performance.now(); this.debe = 0; this.nivel = 1; this.n ||= 0; this.medida = [this.antes, this.n];
     this.audio?.resume().catch(() => {});
     navigator.wakeLock?.request("screen").then(w => { if (this.marcha) this.despierto = w; else w.release(); }, () => {});
-    this.rueda = requestAnimationFrame(t => this.vuelta(t));
+    this.rueda = requestAnimationFrame(() => this.vuelta());
   }
 
   /** ×1 → ×2 → ×3 → ×1 */
@@ -175,6 +175,12 @@ export class Juego {
     this.veces = this.veces % 3 + 1; this.debe = 0; this.sobra = 0;
     this.medida = [performance.now(), this.n]; this.velocidad = 100 * this.veces;
     this.alAcelerar(this.veces);
+  }
+
+  /** Para saber, si alguien dice que no le acelera, si es que no da más de sí o que la velocidad se ha quitado. */
+  rinde(corto) {
+    const ms = this.cuesta.toLocaleString("es-ES", { maximumFractionDigits: 1 });
+    return `Velocidad: ×${this.veces}, va al ${this.velocidad} %` + (this.cuesta ? ` (${ms} ms por imagen)` : "") + (!corto && this.veces > 1 && this.velocidad < 85 * this.veces ? ". El dispositivo no da para más: prueba a quitar el ahorro de batería o a ponerlo en modo rendimiento." : "");
   }
 
   parar() {
@@ -215,10 +221,23 @@ export class Juego {
     this.avisa("roto", "El emulador se ha parado. Vuelve a abrir el juego: seguirás desde el último autoguardado.");
   }
 
-  vuelta(ahora) {
+  vuelta() {
     if (!this.marcha) return;
-    this.rueda = requestAnimationFrame(t => this.vuelta(t));
-    ahora = performance.now();
+    this.rueda = requestAnimationFrame(() => this.vuelta());
+    this.tVuelta = performance.now();
+    this.avanza();
+  }
+
+  /** Otra tanda sin esperar a la pantalla. Esperando se pierde tiempo, y Android cree que sobra procesador y lo frena o lo deja en los núcleos lentos. */
+  encadena() {
+    if (!this.canal) { this.canal = new MessageChannel(); this.canal.port1.onmessage = () => { this.encadenada = false; if (this.marcha) this.avanza(); }; }
+    if (this.encadenada || performance.now() - this.tVuelta > 100) return;      // que la pantalla también tenga su turno
+    this.encadenada = true;
+    this.canal.port2.postMessage(0);
+  }
+
+  avanza() {
+    const ahora = performance.now();
     // El sonido manda: si la cola se vacía se corre un pelín más, y si se llena, menos
     const ajuste = this.veces === 1 && this.audio?.state === "running" && this.cola ? Math.max(-.01, Math.min(.01, (this.nivel - 1) * .02)) : 0, paso = PASO * (1 + ajuste);
     this.debe += Math.min(ahora - this.antes, 250) * this.veces; this.antes = ahora;
@@ -226,6 +245,7 @@ export class Juego {
     if (!n) return;
     this.debe -= n * paso;
     if (n > 4 * this.veces) { n = 4 * this.veces; this.debe = 0; }     // si el teléfono no llega, se ralentiza en vez de ahogarse
+    const n0 = this.n;
     try {
       while (n--) {
         // Acelerando se saltan imágenes para llegar a la velocidad pedida: unas 30 por segundo, o menos si el móvil no da para más
@@ -235,6 +255,7 @@ export class Juego {
         if (justo) { if (n) this.debe = 0; break; }
       }
     } catch (e) { return this.romper(e); }
+    if (this.marcha && performance.now() - ahora > (this.n - n0) * PASO / this.veces) this.encadena();       // no llega
     if (ahora - this.medida[0] > 1000) { this.velocidad = Math.round((this.n - this.medida[1]) / (ahora - this.medida[0]) * PASO * 100); this.medida = [ahora, this.n]; }
   }
 

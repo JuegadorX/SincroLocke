@@ -4,10 +4,26 @@ import { ajustes, aplicarSitio } from "./botones.js";
 const BIT = { A: 1, B: 2, Select: 4, Start: 8, der: 16, izq: 32, arr: 64, aba: 128, R: 256, L: 512, X: 1024, Y: 2048 };
 const MINIMO = 3;                                     // cuadros que dura como poco una pulsación: un toque rápido no se pierde
 
+/**
+ * El botón de acelerar del mando. Suele ser un gatillo analógico: un temblor a medio recorrido, la holgura sin tocarlo
+ * o una consola que enseña su mando dos veces no cuentan como más pulsaciones.
+ */
+export class Gatillo {
+  constructor() { this.dentro = false; this.t = -Infinity; }
+  /** `valor`: de 0 a 1. Devuelve si es una pulsación nueva. */
+  pulsa(valor, ahora) {
+    const antes = this.dentro;
+    this.dentro = valor > (antes ? .25 : .5);
+    if (!this.dentro || antes || ahora - this.t < 200) return false;
+    this.t = ahora;
+    return true;
+  }
+}
+
 export class Controles {
   /** `zona`: donde están los botones ([data-tecla] y .cruceta). `tactil`: el lienzo de la pantalla de abajo. */
   constructor(zona, tactil, acelera) {
-    this.zona = zona; this.acelera = acelera; this.dedos = new Map(); this.teclas = 0; this.colas = new Map(); this.lapiz = null; this.ultimo = null;
+    this.zona = zona; this.acelera = acelera; this.dedos = new Map(); this.teclas = 0; this.colas = new Map(); this.lapiz = null; this.ultimo = null; this.gatillo = new Gatillo();
     const s = this.corte = new AbortController(), o = { signal: s.signal, passive: false };
     this.configurar();
     addEventListener("resize", () => aplicarSitio(zona), o);
@@ -85,9 +101,7 @@ export class Controles {
       const [x = 0, y = 0] = m.axes;
       if (Math.max(Math.abs(x), Math.abs(y)) > .5) t |= Math.abs(x) > Math.abs(y) ? (x > 0 ? BIT.der : BIT.izq) : (y > 0 ? BIT.aba : BIT.arr);
     }
-    const r = mandos.some(m => m?.buttons[ajustes.mando.rapido]?.pressed);
-    if (r && !this.antesRapido) this.acelera();
-    this.antesRapido = r;
+    if (this.gatillo.pulsa(Math.max(0, ...mandos.map(m => m?.buttons[ajustes.mando.rapido]?.value || 0)), performance.now())) this.acelera();
     if ((t & 48) === 48) t &= ~48;                    // la cruceta de la consola no puede ir a dos lados opuestos
     if ((t & 192) === 192) t &= ~192;
     const u = this.ultimo, toca = !!(this.lapiz || u?.n > 0);

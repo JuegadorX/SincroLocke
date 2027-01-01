@@ -1,7 +1,9 @@
 // Para jugar desde el navegador en el móvil o en el ordenador. Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { borrar, borrarRom, leer, poner } from "./almacen.js";
+import { entregar } from "./copia.js";
 import { ajustes, cargarBotones, colocarBotones, guardar as guardarAjustes, panelBotones, resumenTeclado } from "./botones.js";
 import { Juego } from "./juego.js";
+import { medir } from "./medir.js";
 import { pedir, Rechazado } from "./red.js";
 import { h, sprite, vistaLocke } from "/locke.js";
 import { cabecera, volverALista } from "/marco.js";
@@ -144,7 +146,7 @@ async function tarjeta(l) {
     h("details", {}, h("summary", {}, "Copias de seguridad"),
       h("p.suave", {}, "No hacen falta para jugar: la partida se pasa sola de un dispositivo a otro. Si quieres traer una de fuera, es un archivo .sav."),
       previa && h("button", { onclick: () => volverAPrevia(clave) }, `Volver a la partida anterior (${cuanto(previa)})`),
-      h("div.fila", {}, h("button", { disabled: !sav, onclick: async () => { try { if (await exportar(clave, l.nombre, sav)) estado.textContent = "Copia hecha."; } catch (e) { estado.textContent = e.message; } } }, "Guardar una copia"),
+      h("div.fila", {}, h("button", { disabled: !sav, onclick: async () => { estado.textContent = await exportar(l.nombre, sav); } }, "Guardar una copia"),
         h("button", { onclick: () => importar.click() }, "Traer un .sav"))), importar, estado);
 }
 
@@ -173,16 +175,10 @@ function preparar(l, clave, fichero, estado, boton) {
 }
 
 // --- copias de la partida ---
-async function exportar(clave, nombre, datos) {
-  const f = new File([datos], `${nombre.replace(/[^\p{L}\p{N} _-]/gu, "")} ${new Date().toISOString().slice(0, 10)}.sav`, { type: "application/octet-stream" });
-  if (navigator.canShare?.({ files: [f] })) {
-    try { await navigator.share({ files: [f] }); } catch (e) { if (e.name === "AbortError") return false; throw Error("No se ha podido compartir la copia."); }
-  } else {
-    const a = h("a", { href: URL.createObjectURL(f), download: f.name });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  }
-  return true;
-}
+const exportar = (nombre, datos) => entregar(new File([datos], `${nombre.replace(/[^\p{L}\p{N} _-]/gu, "")} ${new Date().toISOString().slice(0, 10)}.sav`, { type: "application/octet-stream" }), { movil: !raton(), bajar: f => {
+  const a = h("a", { href: URL.createObjectURL(f), download: f.name });
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+} });
 
 async function recuperar(clave, fichero, habia, estado) {
   // Vale un .sav de 512 KB y el .dsv de DeSmuME, que es lo mismo con una coletilla
@@ -279,8 +275,19 @@ function jugar(l, clave) {
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto."),
       h("button", { onclick: dejar }, "Guardar y salir"),
-      teVen, nota, h("small", {}, `Velocidad: ${j.velocidad} %`)));
+      teVen, nota, h("small", {}, j.rinde()), prueba()));
     capa.hidden = false;
+  };
+  /** «No me acelera»: unos números para saber si es el procesador, el navegador o la app. */
+  const prueba = () => {
+    const sale = h("p.medida", { role: "status", hidden: true }), copiar = h("button", { hidden: true, onclick: async () => { try { await navigator.clipboard.writeText(sale.textContent); copiar.textContent = "Copiado"; } catch { copiar.textContent = "Haz una captura de pantalla"; } } }, "Copiar");
+    return h("details", {}, h("summary", {}, "¿No te acelera bien?"), h("p.suave", {}, "Juega un poco en ×3, vuelve aquí y mide. Tarda 5 segundos."),
+      h("button", { onclick: async ev => {
+        ev.target.disabled = true; copiar.hidden = true; sale.hidden = false; sale.textContent = "Midiendo…";
+        await new Promise(si => setTimeout(si, 60));
+        try { sale.textContent = await medir(j); copiar.hidden = false; copiar.textContent = "Copiar"; } catch (e) { sale.textContent = "No se ha podido medir: " + e.message; }
+        ev.target.disabled = false;
+      } }, "Medir velocidad"), sale, copiar);
   };
   const ver = async ev => {                           // el juego sigue abierto y en pausa debajo
     ev.target.disabled = true;

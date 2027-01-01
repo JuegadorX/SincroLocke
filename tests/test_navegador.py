@@ -336,3 +336,62 @@ console.log("true");
 
 def test_menciones():
     assert node(MENCIONES, "../menciones.js")
+
+
+def test_guardar_una_copia():
+    """Siempre llega el archivo: compartido en el móvil, y descargado en el ordenador o si el navegador no deja compartirlo."""
+    r = node("""
+const { entregar } = await import(process.argv[1]), sal = [];
+for (const [movil, puede, error] of [[false, true, null], [true, true, null], [true, false, null], [true, true, "NotAllowedError"], [true, true, "AbortError"]]) {
+  const hecho = [];
+  const nav = { canShare: () => puede, share: async () => { hecho.push("comparte"); if (error) throw new DOMException("", error); } };
+  sal.push([await entregar({}, { movil, nav, bajar: () => hecho.push("baja") }), ...hecho]);
+}
+sal.push(await entregar({}, { movil: true, nav: {}, bajar: () => {} }));
+console.log(JSON.stringify(sal));
+""", "copia.js")
+    bajada = "Copia hecha. La tienes en Descargas."
+    assert r == [[bajada, "baja"], ["Copia hecha.", "comparte"], [bajada, "baja"], [bajada, "comparte", "baja"], ["", "comparte"], bajada]
+
+
+def test_el_gatillo_de_acelerar_no_tiembla():
+    """Cada pulsación cuenta una vez, aunque el gatillo sea analógico, tenga holgura o el mando salga repetido."""
+    r = node("""
+globalThis.addEventListener ??= () => {};
+const { Gatillo } = await import(process.argv[1]);
+const cuenta = f => { const g = new Gatillo(); let n = 0; for (let t = 0; t < 1500; t += 5) n += g.pulsa(f(t), t); return n; };
+const entre = (t, a, b) => t > a && t < b ? 1 : 0, tiembla = t => Math.floor(t / 17) % 2 ? .06 : -.06;
+console.log(JSON.stringify([
+  cuenta(t => entre(t, 200, 400)),
+  cuenta(t => entre(t, 200, 300) || entre(t, 450, 550)),
+  cuenta(t => t < 200 || t > 900 ? 0 : 1 - Math.abs(t - 550) / 350 + tiembla(t)),
+  cuenta(t => .12 + tiembla(t)),
+  cuenta(t => entre(t, 200, 300) || entre(t, 320, 420)),
+]));
+""", "controles.js")
+    assert r == [1, 2, 1, 0, 1]
+
+
+def test_enlaza_tandas_solo_si_no_llega():
+    """Acelerando en un dispositivo justo no espera a la pantalla entre tandas; en uno que va sobrado, sí."""
+    r = node("""
+const { Juego } = await import(process.argv[1]);
+let t = 0; performance.now = () => t;
+const sal = [];
+for (const [ms, veces] of [[3, 3], [12, 3], [12, 1], [25, 1]]) {
+  const j = Object.assign(Object.create(Juego.prototype), { marcha: true, veces, cuesta: 0, debe: 0, n: 0, velocidad: 100, medida: [t, 0], antes: t });
+  let enlaces = 0;
+  j.cuadro = () => { t += ms; j.n++; }; j.encadena = () => enlaces++;
+  for (let i = 0; i < 20; i++) { t += 17; j.avanza(); }
+  sal.push(enlaces > 10 ? "enlaza" : enlaces ? "a veces" : "espera");
+}
+console.log(JSON.stringify(sal));
+""", "juego.js")
+    assert r == ["espera", "enlaza", "espera", "enlaza"]
+
+
+def test_resumen_de_la_medicion():
+    assert node("""
+const { resume } = await import(process.argv[1]);
+console.log(JSON.stringify(resume([300.4, 500, 800, 900, 100, 910])));
+""", "medir.js") == {"arranque": 300, "sostenido": 900}

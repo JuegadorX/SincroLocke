@@ -91,3 +91,4 @@ details > * { margin-top: .7rem; } summary { cursor: pointer; min-height: 44px; 
 .pantallas { position: relative; }
 .pantallas .recuerdo { position: absolute; z-index: 1; top: 8px; left: 50%; transform: translateX(-50%); max-width: min(calc(var(--alto) * 4 / 3 - 16px), 25rem); touch-action: auto; }
 @media (orientation: landscape) { .pantallas .recuerdo { left: calc(50% - var(--alto) * 2 / 3); } }
+.medida { white-space: pre-line; overflow-wrap: anywhere; font-size: .85rem; user-select: text; -webkit-user-select: text; }
