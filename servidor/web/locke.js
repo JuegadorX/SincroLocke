@@ -2,7 +2,9 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { esPara, sugerencias, trozos } from "/menciones.js";
 import { TIPOS, tiposDe } from "./calcula.js";
+import { barra } from "./barra.js";
 import { calculadora } from "./calculadora.js";
+import { columnas, elegirColumnas, leerColumnas } from "./columnas.js";
 import { visor } from "./directo.js";
 import { pendientes, pestanaTorneos, trofeos } from "./torneo.js";
 
@@ -334,8 +336,17 @@ function devolverEvento() {
     lista, err, h("button", { onclick: () => ficha.close() }, "Cerrar")));
   ficha.showModal();
 }
+/** A quién se ve en Rutas y en qué orden. */
+const pref = leerColumnas(id);
+function verColumnas() {
+  const { lista, fuera } = elegirColumnas({ h, id, chapa, pref, jugadores: () => datos.jugadores, alCambiar: () => pintarLocke() });
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, "Columnas de Rutas"), h("p.suave", {}, "Marca a quién quieres ver y arrastra para ordenar. Solo cambia en este dispositivo."),
+    lista, h("div.fila", {}, h("button.principal", { onclick: () => ficha.close() }, "Listo"), fuera)));
+  ficha.showModal();
+}
 function rutas() {
-  const orden = [...new Set([...datos.encuentros, ...datos.eventos].map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
+  const { todos, vistos } = columnas(datos.jugadores, pref), deVistos = x => vistos.some(j => j.id === x.usuario), ocultos = todos.length - vistos.length;
+  const orden = [...new Set([...datos.encuentros, ...datos.eventos].filter(deVistos).map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
   const nada = () => h("td", {}, h("span.nada", { "aria-label": "Sin encuentro" }, "—"));
   const evento = (l, j) => {
     const suyos = datos.eventos.filter(x => x.lugar === l && x.usuario === j.id), si = suyos.filter(x => x.capturado), ver = si.length ? si : suyos.slice(-1);
@@ -344,16 +355,17 @@ function rutas() {
       return h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny), h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t)));
     })) : nada();
   };
-  if (!orden.length) return h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno.");
-  return h("div.caja", {}, h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Ruta"), datos.jugadores.map(j => h("th", {}, chapa(j))))),
-    h("tbody", {}, orden.flatMap(l => [datos.encuentros.some(e => e.lugar === l) && h("tr", {}, h("th", { scope: "row" }, lugar(l)), datos.jugadores.map(j => {
+  const elegir = todos.length > 1 && h("div.fila", {}, h("button", { onclick: verColumnas }, "Ordenar y ocultar"), ocultos > 0 && h("span.suave", {}, ocultos === 1 ? "1 jugador oculto" : `${ocultos} jugadores ocultos`));
+  if (!orden.length) return h("div.caja", {}, ocultos > 0 && elegir, h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno."));
+  return h("div.caja", {}, elegir, h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Ruta"), vistos.map(j => h("th", {}, chapa(j))))),
+    h("tbody", {}, orden.flatMap(l => [datos.encuentros.some(e => e.lugar === l && deVistos(e)) && h("tr", {}, h("th", { scope: "row" }, lugar(l)), vistos.map(j => {
       const e = datos.encuentros.find(x => x.lugar === l && x.usuario === j.id);
       if (!e) return nada();
       const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", e.repetido ? "Repetido, puede pasar" : "No capturado"];
       const s = datos.saltados.filter(x => x.lugar === l && x.usuario === j.id).map(x => x.especie);
       return h("td", {}, h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny),
         h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t), s.length > 0 && (s.length === 1 ? h("small", {}, `Saltó a ${especie(s[0])}, repetido`) : h("button.saltos", { title: "Ver cuáles", onclick: () => verSaltos(j, l, s) }, `Saltó ${s.length} repetidos`))), anular("encuentro", e.id)));
-    })), datos.eventos.some(e => e.lugar === l) && h("tr", {}, h("th", { scope: "row" }, lugar(l), h("small.de-evento", {}, "Evento")), datos.jugadores.map(j => evento(l, j)))]).filter(Boolean)))),
+    })), datos.eventos.some(e => e.lugar === l && deVistos(e)) && h("tr", {}, h("th", { scope: "row" }, lugar(l), h("small.de-evento", {}, "Evento")), vistos.map(j => evento(l, j)))]).filter(Boolean)))),
     h("p.suave", {}, "Cuenta el primero de cada ruta. Si ya tenías uno de su línea evolutiva, puedes pasar y cuenta el siguiente. Los de evento, como los legendarios o el árbol de la Ruta 36, son legales y van aparte."),
     admin && h("div.fila", {}, h("button", { onclick: devolverEvento }, `Devolver el evento de la ${lugar(ARBOL)}`)));
 }
@@ -551,6 +563,7 @@ function pintarLocke() {
   pestanas.replaceChildren(...Object.entries(PESTANAS).filter(([k]) => k !== "intercambios" || datos.locke.intercambios || datos.intercambios.length || admin).map(([k, [t]]) => h("button", { role: "tab", "aria-selected": String(k === pestana), onclick: () => { pestana = k; pintarLocke(); } }, t, PENDIENTE[k]?.() > 0 && h("span.cuenta", { "aria-label": `${PENDIENTE[k]()} por contestar` }, PENDIENTE[k]()))));
   pestanas.scrollLeft = x;
   if (puesta !== pestana) { puesta = pestana; const a = pestanas.querySelector("[aria-selected=true]"); a && (pestanas.scrollLeft = a.offsetLeft - 40); }
+  bola.pon();
   // La calculadora es siempre la misma, y lo que no ha cambiado se deja quieto: rehacerlo cortaría lo que se esté eligiendo o moviendo. Las cajas se rellenan después, así que van siempre
   const nueva = PESTANAS[pestana][1](), vieja = hoja.firstChild;
   if (vieja !== nueva && (pestana === "cajas" || !vieja?.isEqualNode(nueva))) {
@@ -570,7 +583,8 @@ const portada = h("div.portada"), zona = h("div.locke"), pestanas = h("div.pesta
   pintarLocke();
 } }), lateral = h("div.lateral", {}, directo.nodo, chat);
 let puesta = pestana;
-const nodo = h("div.locke.todo", {}, portada, zona, lateral, h("div.locke.resto", {}, pestanas, hoja), ficha, suelta);
+const bola = barra(h, pestanas, "Moverse por las secciones");
+const nodo = h("div.locke.todo", {}, portada, zona, lateral, h("div.locke.resto", {}, h("div.navega", {}, pestanas, bola.nodo), hoja), ficha, suelta);
 chat.hidden = true;
 let espera = null, pedido = false, cerrada = false;
 async function cargar() { const d = await api("/lockes/" + id); if (!cerrada) { datos = d; pintarLocke(); } }
@@ -581,5 +595,5 @@ async function refrescar() {
   try { await cargar(); } catch { /* ya se volverá a pedir */ }
 }
 const reloj_ = setInterval(() => datos && !document.hidden && refrescar(), cada);
-return { nodo, ficha, cargar, refrescar, datos: () => datos, cerrar() { cerrada = true; directo.cerrar(); clearInterval(reloj_); ficha.close(); } };
+return { nodo, ficha, cargar, refrescar, datos: () => datos, cerrar() { cerrada = true; directo.cerrar(); bola.cerrar(); clearInterval(reloj_); ficha.close(); } };
 }

@@ -395,3 +395,13 @@ def test_resumen_de_la_medicion():
 const { resume } = await import(process.argv[1]);
 console.log(JSON.stringify(resume([300.4, 500, 800, 900, 100, 910])));
 """, "medir.js") == {"arranque": 300, "sostenido": 900}
+
+
+def test_columnas_de_rutas():
+    r = node("""
+const { columnas } = await import(process.argv[1]), J = [1, 2, 3, 4].map(id => ({ id }));
+const ve = (orden, ocultos, jug = J) => { const c = columnas(jug, { orden, ocultos }); return [c.todos.map(j => j.id).join(""), c.vistos.map(j => j.id).join("")]; };
+console.log(JSON.stringify([ve([], []), ve([3, 1], []), ve([4, 3, 2, 1], [3]), ve([9, 2], [9, 1]), ve([], [1, 2, 3, 4]), ve([2], [2], [])]));
+""", "../columnas.js")
+    # los que entran después van al final y se ven, y nunca se queda la tabla sin nadie
+    assert r == [["1234", "1234"], ["3124", "3124"], ["4321", "421"], ["2134", "234"], ["1234", "1234"], ["", ""]]

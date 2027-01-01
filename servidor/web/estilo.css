@@ -174,11 +174,30 @@ ol.pasos li::before { content: counter(paso); position: absolute; left: 0; top: 
 .vida i { display: block; height: 100%; background: var(--bien); transition: width .3s; }
 .vida.media i { background: var(--regular); } .vida.poca i { background: var(--mal); }
 
-.pestanas { display: flex; gap: .35rem; overflow-x: auto; scrollbar-width: none; position: sticky; top: .5rem; z-index: 2; padding: .35rem; background: var(--hoja); border: 1px solid var(--linea); border-radius: 99px; scroll-margin-top: 0; }
+.navega { position: sticky; top: .5rem; z-index: 2; padding: .35rem; background: var(--hoja); border: 1px solid var(--linea); border-radius: 1.75rem; min-width: 0; }
+.pestanas { display: flex; gap: .35rem; overflow-x: auto; scrollbar-width: none; border-radius: 99px; }
+/* La Poké Ball que rueda por el camino */
+input.rueda { --bola: 30px; appearance: none; -webkit-appearance: none; display: block; width: calc(100% - 1.4rem); height: 38px; margin: .1rem .7rem 0; padding: 0; border: 0; border-radius: 99px; cursor: grab; touch-action: pan-y;
+  background: linear-gradient(90deg, #ffd566, #f0a42c) 0 50% / var(--va, 15px) 8px no-repeat, radial-gradient(circle, var(--suave) 1.5px, transparent 2px) 0 50% / 16px 8px repeat-x, linear-gradient(var(--hueco), var(--hueco)) 0 50% / 100% 8px no-repeat; }
+input.rueda:active { cursor: grabbing; }
+input.rueda::-webkit-slider-runnable-track { height: 38px; background: none; }
+input.rueda::-moz-range-track { height: 38px; background: none; }
+input.rueda::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--bola); height: var(--bola); margin-top: 4px; border: 2px solid #23263a; border-radius: 50%; transform: rotate(var(--giro, 0deg)); box-shadow: 0 0 0 2px var(--hoja);
+  background: radial-gradient(circle, #fff 0 3.5px, #23263a 4px 6px, transparent 6.5px), linear-gradient(#ee4b45 0 43%, #23263a 43% 57%, #fff 57%); }
+input.rueda::-moz-range-thumb { box-sizing: border-box; width: var(--bola); height: var(--bola); border: 2px solid #23263a; border-radius: 50%; transform: rotate(var(--giro, 0deg)); box-shadow: 0 0 0 2px var(--hoja);
+  background: radial-gradient(circle, #fff 0 3.5px, #23263a 4px 6px, transparent 6.5px), linear-gradient(#ee4b45 0 43%, #23263a 43% 57%, #fff 57%); }
+input.rueda:focus-visible { outline-offset: -2px; }
 .pestanas button { flex: none; background: none; border-color: transparent; box-shadow: none; border-radius: 99px; padding: .4rem 1rem .5rem; white-space: nowrap; font-size: 1.05rem; color: var(--suave); }
 .pestanas button[aria-selected=true] { background: var(--tinta); color: var(--hoja); font-weight: 650; }
 .cuenta { display: inline-block; margin-left: .4rem; min-width: 1.5em; border-radius: 99px; background: var(--oro); color: #23263a; font-size: .85rem; text-align: center; }
 
+.columnas { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.columnas li { display: flex; align-items: center; gap: .3rem; background: var(--hueco); border: 1px solid var(--linea); border-radius: 12px; padding: .1rem .3rem; }
+.columnas li.llevada { border-color: var(--oro); box-shadow: 0 4px 14px var(--canto); }
+.columnas label { flex: 1; min-width: 0; min-height: 44px; align-items: center; cursor: pointer; } .columnas .chapa { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.columnas li:has(input:not(:checked)) .chapa { opacity: .45; }
+.columnas button { min-width: 44px; min-height: 44px; padding: 0; font-size: 1.15rem; }
+.asa { display: grid; place-items: center; width: 36px; height: 44px; font-size: 1.3rem; color: var(--suave); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; } .llevada .asa { cursor: grabbing; }
 .tabla { overflow-x: auto; border: 1px solid var(--linea); border-radius: 14px; background: var(--hoja); }
 table { border-collapse: collapse; width: 100%; }
 th, td { padding: .3rem .8rem; text-align: left; border-bottom: 1px solid var(--linea); }
