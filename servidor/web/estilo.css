@@ -58,6 +58,13 @@ header { display: flex; align-items: center; gap: .5rem 1rem; flex-wrap: wrap; p
 header .marca { font-weight: 700; font-size: 1.25rem; display: flex; gap: .55rem; align-items: center; color: inherit; text-decoration: none; }
 header .marca img { width: 28px; height: 28px; }
 header .hueco { flex: 1; }
+/* Año Nuevo: luces bajo la cabecera, que se encienden por turnos, y un gorro en el logotipo */
+.fiesta, .fiesta .marca { position: relative; } .gorro.gorro { position: absolute; left: 5px; top: -5px; width: 21px; height: 15px; rotate: 14deg; z-index: 1; }
+.fiesta::before, .fiesta::after { content: ""; position: absolute; z-index: 2; left: 0; right: 0; bottom: -8px; height: 8px; pointer-events: none; animation: luces 1.6s steps(1) infinite; background: repeating-linear-gradient(90deg, #ffd566 0 6px, transparent 6px 48px, #6fe3ff 48px 54px, transparent 54px 96px); }
+.fiesta::after { background: repeating-linear-gradient(90deg, transparent 0 24px, #ff6f91 24px 30px, transparent 30px 72px, #8dff9a 72px 78px, transparent 78px 96px); animation-delay: -.8s; }
+@keyframes luces { 50% { opacity: .35; } }
+#feliz { margin: .9rem auto -.6rem; text-align: center; font: 700 1.7rem/1.1 var(--titulos); color: var(--oro-texto); } .entrada #feliz { color: #ffd566; text-shadow: 0 2px 6px #000; }
+.jugando #feliz { display: none; }
 .tema { font-size: 1.25rem; line-height: 1; padding: .45rem .6rem; }
 .version { position: relative; min-height: 0; padding: .1rem .6rem .15rem; border-radius: 99px; background: var(--hueco); color: var(--suave); border: 1px solid var(--linea); box-shadow: none; font: 600 .85rem/1.5 var(--titulos); }
 .version.nueva { color: var(--oro-texto); border-color: var(--oro); }
@@ -142,6 +149,9 @@ ol.pasos li::before { content: counter(paso); position: absolute; left: 0; top: 
 .punto { display: inline-block; width: .65rem; height: .65rem; border-radius: 50%; background: var(--linea); margin-right: .55rem; vertical-align: .12em; }
 .punto.si { background: var(--bien); box-shadow: 0 0 0 4px color-mix(in srgb, var(--bien) 25%, transparent); }
 .avisos { min-height: 0; background: var(--mal-fondo); color: var(--mal); border-color: transparent; border-radius: 99px; padding: .1rem .7rem; font-size: .85rem; font-weight: 600; box-shadow: none; }
+.historicos { min-height: 0; padding: 0; background: none; border: 0; box-shadow: none; color: inherit; text-decoration: underline dotted; text-underline-offset: .25em; }
+.sucesos.de-avisos li { padding: .6rem 0; row-gap: .35rem; grid-template-columns: minmax(0, 1fr) auto; } .de-avisos small:not(.num), .de-avisos .fila { grid-column: 1 / -1; } .de-avisos .fila:empty { display: none; } .de-avisos .nulo > span { text-decoration: line-through; color: var(--suave); }
+.van { display: flex; flex-wrap: wrap; gap: .5rem; } .va { display: grid; justify-items: center; width: 6rem; padding: .3rem; border-radius: 10px; background: var(--hueco); } .va .sprite { width: 64px; height: 64px; } .va b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sot { min-height: 0; flex: none; padding: .05rem .6rem .1rem; border-radius: 9px; background: var(--hueco); color: var(--suyo); box-shadow: none; } .sot b { font-size: 1.2rem; } .sot small { font-weight: 600; }
 .jugador h2 { display: flex; align-items: center; min-width: 0; } .jugador h2 > span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .jugador h2 .punto { flex: none; } .jugador > .entre:first-child { flex-wrap: nowrap; }
 .trofeo { width: 24px; height: 24px; flex: none; image-rendering: pixelated; } .trofeos { display: inline-flex; align-items: center; gap: .1rem; margin-left: .45rem; vertical-align: -.15em; font-size: 1rem; color: var(--oro-texto); }

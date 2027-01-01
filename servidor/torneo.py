@@ -1,9 +1,10 @@
-"""Torneos de Showdown del locke: el cuadro por SOT, los pases directos y los resultados que mandan los propios jugadores."""
+"""Torneos de Showdown del locke: la inscripción con el equipo cerrado, el cuadro por SOT, los pases directos y los resultados que mandan los propios jugadores."""
 import json, time
 
 from .reglas import anotar
 
 MINIMO, MAXIMO = 2, 64
+PLAZO = 60, 90 * 86400                         # lo antes y lo más tarde que se puede cerrar la inscripción
 
 
 def orden(n):
@@ -21,16 +22,67 @@ def _pasa(c, t, ronda, hueco, gana):
     return not c.execute(f"UPDATE combates SET {lado}=? WHERE torneo=? AND ronda=? AND hueco=?", (gana, t, ronda + 1, hueco // 2)).rowcount
 
 
-def crear(c, L, por, equipos, nuevos):
-    """`equipos`: [(usuario, sot, vivos)], ya de más a menos fuerte. El equipo queda apuntado: es con el que se juega todo el torneo."""
+def plazo(cierra):
+    """Por qué no vale esa fecha límite, o None."""
+    falta = cierra - time.time()
+    return "La fecha límite tiene que ser dentro de un minuto como poco." if falta < PLAZO[0] else "La fecha límite no puede pasar de 90 días." if falta > PLAZO[1] else None
+
+
+def abrir(c, L, por, cierra, nuevos):
     ahora = int(time.time())
-    t = c.execute("INSERT INTO torneos(locke,por,creado,momento,estado) VALUES(?,?,?,?,'abierto')", (L, por, ahora, ahora)).lastrowid
-    for i, (u, n, mons) in enumerate(equipos, 1):
-        c.execute("INSERT INTO inscritos VALUES(?,?,?,?,?)", (t, u, i, n, json.dumps(mons, ensure_ascii=False)))
+    c.execute("INSERT INTO torneos(locke,por,creado,momento,estado,cierra) VALUES(?,?,?,?,'abierto',?)", (L, por, ahora, ahora, cierra))
+    anotar(c, L, por, "torneo_abre", dict(cierra=cierra), nuevos)
+
+
+def inscripcion(c, t):
+    """¿Sigue abierta la inscripción? Se cierra al hacer el cuadro."""
+    return not c.execute("SELECT 1 FROM combates WHERE torneo=?", (t,)).fetchone()
+
+
+def apuntar(c, x, j, nuevos):
+    """Guarda el equipo vivo que tiene ahora: es con el que jugará, siga como siga su partida. Apuntarse otra vez lo cambia. Devuelve por qué no puede ser, o None."""
+    if not j or not j["vivos"]:
+        return "No tienes ningún Pokémon vivo en el equipo."
+    ya = c.execute("SELECT equipo FROM inscritos WHERE torneo=? AND usuario=?", (x["id"], j["id"])).fetchone()
+    if not ya and c.execute("SELECT count(*) FROM inscritos WHERE torneo=?", (x["id"],)).fetchone()[0] >= MAXIMO:
+        return f"No caben más de {MAXIMO} jugadores."
+    equipo = json.dumps(j["vivos"], ensure_ascii=False)
+    if ya and ya["equipo"] == equipo:
+        return None
+    c.execute("INSERT INTO inscritos VALUES(?,?,0,?,?) ON CONFLICT DO UPDATE SET sot=excluded.sot,equipo=excluded.equipo", (x["id"], j["id"], j["sot"], equipo))
+    anotar(c, x["locke"], j["id"], "torneo_apunta", dict(cuantos=len(j["vivos"]), otra=bool(ya)), nuevos)
+    return None
+
+
+def borrarse(c, x, u, nuevos):
+    if c.execute("DELETE FROM inscritos WHERE torneo=? AND usuario=?", (x["id"], u)).rowcount:
+        anotar(c, x["locke"], u, "torneo_sale", {}, nuevos)
+
+
+def vencer(c, L, nuevos):
+    """Cierra la inscripción que haya llegado a su hora. Con menos de dos apuntados, el torneo se cancela."""
+    x = c.execute("SELECT * FROM torneos WHERE locke=? AND estado='abierto' AND cierra<=?", (L, int(time.time()))).fetchone()
+    if x and inscripcion(c, x["id"]) and not cerrar(c, x, nuevos):
+        cancelar(c, x, x["por"], nuevos, pocos=True)
+
+
+def cancelar(c, x, por, nuevos, **datos):
+    c.execute("UPDATE torneos SET estado='cancelado',momento=? WHERE id=?", (int(time.time()), x["id"]))
+    anotar(c, x["locke"], por, "torneo_cancelado", datos, nuevos)
+
+
+def cerrar(c, x, nuevos):
+    """Hace el cuadro con los apuntados que sigan en el locke, de más a menos fuerte. Devuelve si había bastantes."""
+    t, L = x["id"], x["locke"]
+    van = [f["usuario"] for f in c.execute("SELECT i.usuario FROM inscritos i JOIN usuarios u ON u.id=i.usuario JOIN miembros m ON m.usuario=i.usuario AND m.locke=? WHERE i.torneo=? ORDER BY i.sot DESC,u.nombre", (L, t))]
+    if len(van) < MINIMO:
+        return False
+    c.execute(f"DELETE FROM inscritos WHERE torneo=? AND usuario NOT IN ({','.join('?' * len(van))})", (t, *van))
+    c.executemany("UPDATE inscritos SET puesto=? WHERE torneo=? AND usuario=?", [(i, t, u) for i, u in enumerate(van, 1)])
     total = 1
-    while total < len(equipos):
+    while total < len(van):
         total *= 2
-    puesto = dict(enumerate((u for u, _, _ in equipos), 1))
+    puesto = dict(enumerate(van, 1))
     en = [puesto.get(x) for x in orden(total)]
     ronda, n = 1, total // 2
     while n:
@@ -40,8 +92,8 @@ def crear(c, L, por, equipos, nuevos):
     for i in range(total // 2):                # sin rival: pasa directo. Con este orden siempre son los primeros
         if en[2 * i + 1] is None:
             _pasa(c, t, 1, i, en[2 * i])
-    anotar(c, L, por, "torneo", dict(jugadores=len(equipos)), nuevos)
-    return t
+    anotar(c, L, x["por"], "torneo", dict(jugadores=len(van)), nuevos)
+    return True
 
 
 def resultado(c, x, u, ronda, hueco, gana, decide, nuevos):
@@ -69,14 +121,17 @@ def resultado(c, x, u, ronda, hueco, gana, decide, nuevos):
     return None
 
 
-def lista(db, L):
-    """Los torneos del locke, el último primero. El equipo de cada uno solo va en el que se está jugando."""
-    r = db.todo("SELECT id,creado,momento,estado,ganador FROM torneos WHERE locke=? AND estado<>'cancelado' ORDER BY id DESC LIMIT 40", L)
+def lista(db, L, yo):
+    """Los torneos del locke, el último primero. El equipo de cada uno solo va en el que se está jugando; durante la inscripción, cada uno ve solo el suyo."""
+    r = db.todo("SELECT id,creado,momento,estado,ganador,cierra FROM torneos WHERE locke=? AND estado<>'cancelado' ORDER BY id DESC LIMIT 40", L)
     for t in r:
         t["jugadores"] = db.todo("SELECT i.usuario id,u.nombre,i.puesto,i.sot,i.equipo FROM inscritos i JOIN usuarios u ON u.id=i.usuario WHERE i.torneo=? ORDER BY i.puesto", t["id"])
+        t["combates"] = db.todo("SELECT ronda,hueco,a,b,dice_a,dice_b,ganador,decidido FROM combates WHERE torneo=? ORDER BY ronda,hueco", t["id"])
+        t["inscripcion"] = t["estado"] == "abierto" and not t["combates"]
         for j in t["jugadores"]:
             e = j.pop("equipo")
-            if t["estado"] == "abierto":
+            if t["inscripcion"] and j["id"] != yo:
+                del j["sot"]
+            elif t["estado"] == "abierto":
                 j["equipo"] = json.loads(e)
-        t["combates"] = db.todo("SELECT ronda,hueco,a,b,dice_a,dice_b,ganador,decidido FROM combates WHERE torneo=? ORDER BY ronda,hueco", t["id"])
     return r

@@ -1,5 +1,5 @@
 """SOT y torneos."""
-import json, random
+import json, random, time
 
 import pytest
 
@@ -52,7 +52,16 @@ def t(m):
     m.llena = llena
     m.como = lambda u: m.nuevo(cookies={"__Host-sincrolocke": f"t{u}"})
     m.torneo = lambda d, u=None, n="": (m.como(u) if u else m.jefe).post(f"/api/lockes/{m.id}/torneo{n and '/' + str(n)}", json=d)
-    m.mira = lambda: m.jefe.get(f"/api/lockes/{m.id}").json()
+    m.mira = lambda u=None: (m.como(u) if u else m.jefe).get(f"/api/lockes/{m.id}").json()
+
+    def hecho(jugadores):
+        """Abre la inscripción, apunta a esos y la cierra."""
+        assert m.torneo(dict(cierra=int(time.time()) + 3600)).status_code == 200
+        x = m.mira()["torneos"][0]["id"]
+        for u in jugadores:
+            assert m.torneo(dict(apuntarse=True), u, x).status_code == 200
+        return m.torneo(dict(cerrar=True), None, x).status_code
+    m.hecho = hecho
     return m
 
 
@@ -62,7 +71,7 @@ def test_torneo_entero(t, n):
     d = t.mira()
     assert [j["id"] for j in d["jugadores"]][:n] == ids and [j["sot"] for j in d["jugadores"]][:n] == sorted((j["sot"] for j in d["jugadores"][:n]), reverse=True)
     revueltos = random.sample(ids, n)
-    assert t.torneo(dict(jugadores=revueltos)).status_code == 200
+    assert t.hecho(revueltos) == 200
     x = t.mira()["torneos"][0]
     assert [j["id"] for j in x["jugadores"]] == ids
     total = max(c["hueco"] for c in x["combates"] if c["ronda"] == 1) * 2 + 2
@@ -88,11 +97,7 @@ def test_torneo_entero(t, n):
 
 def test_resultados(t):
     a, b, c, d = t.llena(4)
-    assert t.torneo(dict(jugadores=[a, b]), a).status_code == 403
-    assert t.torneo(dict(jugadores=[a])).status_code == 409 and t.torneo(dict(jugadores=[a, a])).status_code == 409 and t.torneo(dict(jugadores=[a, 9999])).status_code == 409
-    assert t.torneo(dict(jugadores=[a, b, t.ana_id])).status_code == 409                 # ana no tiene equipo
-    assert t.torneo(dict(jugadores=[a, b, c, d])).status_code == 200
-    assert t.torneo(dict(jugadores=[a, b])).status_code == 409                           # uno cada vez
+    assert t.hecho([c, a, d, b]) == 200
     n = t.mira()["torneos"][0]["id"]
     ver = lambda r, h: next(k for k in t.mira()["torneos"][0]["combates"] if (k["ronda"], k["hueco"]) == (r, h))
     di = lambda u, g, r=1, h=0, **k: t.torneo(dict(ronda=r, hueco=h, ganador=g, **k), u, n).status_code
@@ -116,16 +121,16 @@ def test_resultados(t):
 
 def test_cancelar_y_datos_raros(t):
     a, b = t.llena(2)
-    t.torneo(dict(jugadores=[a, b]))
+    t.hecho([a, b])
     n = t.mira()["torneos"][0]["id"]
-    for malo in ({}, dict(cancelar=False), dict(ronda=1), dict(ronda=1, hueco=0), dict(ronda=1, hueco=0, ganador=a, cancelar=True), dict(cancelar=True, decidir=True), dict(ronda=0, hueco=0, ganador=a), dict(ronda=1, hueco=0, ganador="1")):
+    for malo in ({}, dict(cancelar=False), dict(ronda=1), dict(ronda=1, hueco=0), dict(ronda=1, hueco=0, ganador=a, cancelar=True), dict(cancelar=True, decidir=True), dict(ronda=0, hueco=0, ganador=a), dict(ronda=1, hueco=0, ganador="1"), dict(cerrar=False), dict(apuntarse=1), dict(apuntarse=True, cierra=5), dict(cierra=-1), dict(cerrar=True, cancelar=True)):
         assert t.torneo(malo, None, n).status_code == 400, malo
     assert t.torneo(dict(cancelar=True), a, n).status_code == 403
     assert t.torneo(dict(cancelar=True), None, n + 1).status_code == 404
     assert t.nuevo().post(f"/api/lockes/{t.id}/torneo/{n}", json=dict(cancelar=True)).status_code == 401
     assert t.torneo(dict(cancelar=True), None, n).status_code == 200 and t.mira()["torneos"] == []
     assert t.torneo(dict(ronda=1, hueco=0, ganador=a), a, n).status_code == 404
-    assert t.torneo(dict(jugadores=[a, b])).status_code == 200                           # se puede empezar otro
+    assert t.hecho([a, b]) == 200                                                        # se puede empezar otro
     # Con el token de la app se puede votar, pero nadie es administrador
     app = t.nuevo()
     app.headers["Authorization"] = "Bearer " + app.post("/api/cliente/entrar", json=dict(usuario="jefe", clave=CLAVE)).json()["token"]
@@ -142,3 +147,70 @@ def test_los_muertos_y_los_huevos_no_suman(t):
     d = t.mira()["jugadores"]
     assert [j["id"] for j in d[:2]] == [b, a] and [f["uid"] for f in d[1]["fuerza"]] == ["0000000a"] and d[1]["sot"] == sot([mon(nivel=50)], None)
     assert len({j["color"] for j in d}) == len(d)
+
+
+def test_inscripcion(t):
+    a, b, c = t.llena(3)
+    en = lambda s: dict(cierra=int(time.time()) + s)
+    assert t.torneo(en(3600), a).status_code == 403
+    assert [t.torneo(en(s)).status_code for s in (-5, 20, 91 * 86400)] == [409] * 3 and t.torneo({}).status_code == 400
+    assert t.torneo(en(3600)).status_code == 200 and t.torneo(en(3600)).status_code == 409                # uno cada vez
+    x = t.mira()["torneos"][0]
+    n, di = x["id"], lambda d, u=None: t.torneo(d, u, n).status_code
+    assert x["inscripcion"] is True and x["jugadores"] == x["combates"] == []
+    assert di(dict(apuntarse=True), a) == 200 and di(dict(cerrar=True)) == 409                              # con uno no hay torneo
+    assert t.ana.post(f"/api/lockes/{t.id}/torneo/{n}", json=dict(apuntarse=True)).status_code == 409 and di(dict(apuntarse=True)) in (403, 409)             # sin equipo no se entra
+    assert di(dict(cerrar=True), a) == di(en(7200), a) == di(dict(cancelar=True), a) == 403
+    assert di(dict(ronda=1, hueco=0, ganador=a), a) == 409
+    # Cada uno ve solo su equipo, también el administrador, y los guardados no cambian al seguir jugando
+    assert di(dict(apuntarse=True), b) == 200
+    ve = lambda u=None: {j["id"]: j.get("equipo", [{}])[0].get("nivel") for j in t.mira(u)["torneos"][0]["jugadores"]}
+    assert ve() == {a: None, b: None} and ve(a) == {a: 90, b: None} and ve(c) == {a: None, b: None}
+    assert all("sot" not in j for j in t.mira()["torneos"][0]["jugadores"])
+    nivel = lambda u, k: t.db.con.execute("UPDATE jugadores SET estado=? WHERE usuario=?", (json.dumps(envio(equipo=[mon(nivel=k)])["estado"]), u))
+    nivel(a, 3); nivel(b, 95)
+    assert ve(a)[a] == 90
+    # Hasta que se cierre se puede cambiar por el de ahora, y borrarse
+    cuantos = lambda: len(t.mira()["historial"])
+    assert di(dict(apuntarse=True), b) == 200 and ve(b)[b] == 95 and t.mira()["historial"][0]["datos"] == dict(cuantos=1, otra=True)
+    antes = cuantos()
+    assert di(dict(apuntarse=True), b) == 200 and cuantos() == antes                                        # el mismo equipo: nada que apuntar
+    assert di(dict(apuntarse=True), c) == 200 and di(dict(apuntarse=False), c) == 200 and list(ve()) == [a, b]
+    assert di(en(7200)) == 200 and t.mira()["torneos"][0]["cierra"] > x["cierra"] + 3000
+    # Se cierra solo al llegar la hora, con los que siguen en el locke
+    assert di(dict(apuntarse=True), c) == 200 and t.mete(c, False) == 200
+    with t.db.tx() as k:
+        k.execute("UPDATE torneos SET cierra=? WHERE id=?", (int(time.time()) - 1, n))
+    assert di(dict(apuntarse=True), a) == 409
+    x = t.mira()["torneos"][0]
+    assert x["inscripcion"] is False and [(j["id"], j["puesto"], j["equipo"][0]["nivel"]) for j in x["jugadores"]] == [(b, 1, 95), (a, 2, 90)]
+    assert [(k["a"], k["b"]) for k in x["combates"]] == [(b, a)]
+    assert di(dict(apuntarse=False), a) == di(dict(cerrar=True)) == di(en(7200)) == 409
+    assert t.mira()["historial"][0]["tipo"] == "torneo"
+
+
+def test_se_acaba_el_plazo_sin_gente(t):
+    a, b = t.llena(2)
+    t.torneo(dict(cierra=int(time.time()) + 3600))
+    t.torneo(dict(apuntarse=True), a, t.mira()["torneos"][0]["id"])
+    with t.db.tx() as k:
+        k.execute("UPDATE torneos SET cierra=1")
+    d = t.mira()
+    assert d["torneos"] == [] and (d["historial"][0]["tipo"], d["historial"][0]["datos"]) == ("torneo_cancelado", dict(pocos=True))
+    assert t.torneo(dict(cierra=int(time.time()) + 3600)).status_code == 200
+
+
+def test_un_torneo_de_antes_de_la_inscripcion(tmp_path):
+    from servidor.db import Base
+    b = Base(str(tmp_path))
+    with b.tx() as c:
+        c.execute("INSERT INTO usuarios VALUES(1,'a','x',0,0)")
+        c.execute("INSERT INTO lockes(id,nombre,creado) VALUES(1,'x',0)")
+        c.execute("ALTER TABLE torneos DROP COLUMN cierra")
+        c.execute("INSERT INTO torneos(locke,por,creado,momento,estado) VALUES(1,1,0,0,'abierto')")
+        c.execute("INSERT INTO inscritos VALUES(1,1,1,1000,'[]')")
+        c.execute("INSERT INTO combates(torneo,ronda,hueco,a) VALUES(1,1,0,1)")
+    b.con.close()
+    b = Base(str(tmp_path))
+    x = cuadro.lista(b, 1, 9)[0]
+    assert x["inscripcion"] is False and x["cierra"] is None and x["jugadores"][0]["sot"] == 1000

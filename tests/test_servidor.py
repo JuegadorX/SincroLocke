@@ -586,6 +586,31 @@ def test_dar_un_aviso_por_revisado(m):
     assert a in [x["id"] for x in v["historial"]] and len(v["muertes"]) == 1          # el aviso y la muerte siguen ahí
 
 
+def test_avisos_historicos_y_errores(m):
+    """Los revisados siguen en el histórico; los que eran un error dejan de contar, pero no se borran."""
+    pon = lambda d, quien=None: (quien or m.jefe).post(f"/api/lockes/{m.id}/revisar", json=dict(dict(motivo="Fue un fallo"), **d)).status_code
+    cuenta = lambda: next(j["avisos"] for j in m.ver()["jugadores"] if j["id"] == m.ana_id)
+    suyos = lambda quien=None: (quien or m.ana).get(f"/api/lockes/{m.id}/avisos/{m.ana_id}")
+    m.manda(envio())
+    assert cuenta() == dict(nuevos=0, total=0) and suyos().json() == []
+    m.manda(envio(sucesos=[dict(tipo="muerte", mapa=33, mon=mon(), rival=16), dict(tipo="activo", mapa=33, uid="00000001")]))
+    with m.db.tx() as c:
+        for _ in range(2):
+            c.execute("INSERT INTO historial(locke,usuario,momento,tipo,datos) VALUES(?,?,1,'aviso_trucos','{}')", (m.id, m.ana_id))
+        for _ in range(160):                                                          # los empuja fuera de lo que enseña el historial
+            c.execute("INSERT INTO historial(locke,usuario,momento,tipo,datos) VALUES(?,?,1,'reinicio','{\"de\":2,\"a\":1}')", (m.id, m.ana_id))
+    assert cuenta() == dict(nuevos=3, total=3) and not any(x["tipo"].startswith("aviso") for x in m.ver()["historial"])
+    a, b, c = [x["id"] for x in suyos().json()]
+    assert suyos(m.nuevo()).status_code == 401 and suyos(m.lanz).status_code == 200
+    assert pon(dict(aviso=a)) == 200 and cuenta() == dict(nuevos=2, total=3)
+    assert pon(dict(aviso=b, error=True), m.ana) == 403 and pon(dict(aviso=b, error=1)) == 400
+    assert pon(dict(aviso=b, error=True)) == 200 and cuenta() == dict(nuevos=1, total=2)
+    assert pon(dict(aviso=b, error=True)) == pon(dict(aviso=b)) == 409
+    assert pon(dict(aviso=a)) == 409 and pon(dict(aviso=a, error=True)) == 200 and cuenta() == dict(nuevos=1, total=1)      # también uno ya revisado
+    x = {x["id"]: x["cierre"] for x in suyos().json()}
+    assert x[a]["tipo"] == x[b]["tipo"] == "descartado" and x[a]["por"] == "jefe" and x[a]["motivo"] == "Fue un fallo" and x[c] is None
+
+
 # --- nivel máximo de cada gimnasio ---
 
 def gana(i, *niveles):

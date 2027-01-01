@@ -125,12 +125,13 @@ En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de
 
 Cada tarjeta lleva el **SOT** del equipo (*strength of team*), un número al estilo ELO: `800 · log10(suma) − 500`, donde la suma son las seis estadísticas de cada Pokémon vivo del equipo, con su nivel, IV, EV y naturaleza y las estadísticas base de la generación de la ROM. Un equipo recién empezado ronda los 1000 puntos, y tener el doble de estadísticas que otro son unos 240 más. No cuenta tipos, movimientos ni habilidades. Las tarjetas y las columnas van de más a menos SOT. El cálculo está en `servidor/fuerza.py`.
 
-En la pestaña **Torneos**, el administrador pulsa **Organizar torneo Showdown** y elige quién juega:
+En la pestaña **Torneos**, el administrador pulsa **Organizar torneo Showdown** y pone la fecha y hora límite:
 
-1. El cuadro se hace por SOT (1 contra 4 y 2 contra 3; 1 contra 8, 4 contra 5…). Si no salen las cuentas, los primeros pasan directos a la segunda ronda.
-2. Cada uno juega con el equipo que tenía al hacer el cuadro, aunque luego siga jugando. Ahí mismo se copia para Showdown, y también se ve el del rival.
-3. Al acabar, los dos dicen quién ha ganado. Si coinciden, el cuadro avanza. Si no, pueden corregirlo, o decide el administrador, y queda a la vista que lo decidió él.
-4. Quien gana lleva un trofeo en su tarjeta.
+1. Hasta entonces, cada uno se apunta con el equipo que lleva. Queda guardado y puede seguir con su partida: suba lo que suba o muera quien muera, en el torneo juega ese. Mientras la inscripción está abierta puede cambiarlo por el de ese momento o borrarse, y nadie ve el de los demás.
+2. A la hora límite, o cuando el administrador la cierre, el cuadro se hace solo con los apuntados, por SOT (1 contra 4 y 2 contra 3; 1 contra 8, 4 contra 5…). Si no salen las cuentas, los primeros pasan directos a la segunda ronda.
+3. El equipo guardado se copia ahí mismo para Showdown, y también se ve el del rival.
+4. Al acabar, los dos dicen quién ha ganado. Si coinciden, el cuadro avanza. Si no, pueden corregirlo, o decide el administrador, y queda a la vista que lo decidió él.
+5. Quien gana lleva un trofeo en su tarjeta.
 
 **Exportar a Showdown** copia especie, mote, nivel, habilidad, objeto, naturaleza, IV, EV, felicidad y movimientos. Los muertos y los huevos no van. La web compara la ROM con cada generación y dice en qué formato *Custom Game* jugar para que coincidan las estadísticas y los movimientos. Ese formato solo aparece en Showdown al retar a alguien (**Find a user** → **Challenge**), no en la portada. Si el randomizador ha puesto estadísticas base aleatorias, avisa: Showdown no puede copiarlas.
 
@@ -175,7 +176,7 @@ Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contras
 
 El nivel máximo de cada gimnasio es el del Pokémon más alto del líder en el HeartGold original. Si tu randomizador cambia los niveles de los entrenadores, cambia también `topes` en `servidor/web/tablas.json`. La Liga y Rojo salen en la tabla, pero no se comprueban porque no dan medalla. Los combates intermedios (`intermedios`) también son los del juego original y solo orientan.
 
-Los avisos no castigan a nadie: el grupo decide. El administrador puede dar uno por revisado en el historial, escribiendo el motivo: deja de salir junto al jugador, pero no se borra. Un cierre inesperado del emulador también puede provocar uno.
+Los avisos no castigan a nadie: el grupo decide. Cada tarjeta lleva en rojo los que están sin revisar y, aparte, cuántos ha tenido en todo el locke; al tocarlo sale la lista completa. El administrador puede dar uno por revisado, y entonces solo cuenta en el total, o marcar que era un error, y entonces no cuenta en ninguno. Siempre escribe el motivo, y nada se borra del historial. Un cierre inesperado del emulador también puede provocar uno.
 
 **Límite importante:** el emulador se ejecuta en el dispositivo del jugador. Alguien con conocimientos de programación podría modificarlo y enviar datos falsos. Esto frena las trampas habituales entre amigos, no a un atacante decidido.
 

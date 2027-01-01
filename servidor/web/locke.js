@@ -27,12 +27,13 @@ const especie = n => T.especies[n] || "¿?";
 const lugar = n => T.lugares[n] || (n >= 2000 ? "Intercambio o regalo" : "Lugar desconocido");
 const cuando = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const soloDia = t => new Date(t * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "long" });
+const limite = t => new Date(t * 1000).toLocaleString("es-ES", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const reloj = s => `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`;
 const bits = n => { let c = 0; for (; n; n &= n - 1) c++; return c; };
 
 // --- equipo para Showdown ---
 let S = null;
-/** `equipo`: el que quedó apuntado al empezar un torneo, si no es el de ahora. */
+/** `equipo`: el que quedó guardado al apuntarse a un torneo, si no es el de ahora. */
 async function verShowdown(j, equipo) {
   const { exportar } = await import("/showdown.js");
   S ??= await (await fetch("/showdown.json")).json();
@@ -43,7 +44,7 @@ async function verShowdown(j, equipo) {
     try { await navigator.clipboard.writeText(area.value); copiar.textContent = "Copiado"; } catch { area.select(); }
   } }, "Copiar");
   const area = h("textarea", { readOnly: true, rows: 12, value: texto, "aria-label": "Equipo para Showdown", spellcheck: false });
-  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`), equipo && h("p.suave", {}, "Es el que tenía al empezar el torneo."),
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Equipo de ${j.nombre} para Showdown`), equipo && h("p.suave", {}, "Es el guardado al apuntarse al torneo."),
     texto ? [area, copiar, h("ol.pasos", {},
       h("li", {}, "Abre ", h("a", { href: "https://play.pokemonshowdown.com/teambuilder", rel: "noopener", target: "_blank" }, "Showdown"), " y ponte nombre en «Choose name»."),
       h("li", {}, "En Teambuilder, crea un equipo, dale a importar, pega el texto tal cual y pulsa importar otra vez."),
@@ -223,15 +224,16 @@ function verSot(j) {
 
 function tarjetaJugador(j) {
   // Siempre las mismas seis filas, también para quien no ha empezado: así quedan todas a la misma altura
-  const e = j.estado || { medallas: 0, tiempo: 0, equipo: [] }, avisos = datos.historial.filter(x => x.usuario === j.id && esAviso(x)).length;
+  const e = j.estado || { medallas: 0, tiempo: 0, equipo: [] }, { nuevos, total } = j.avisos;
   const n = datos.muertes.filter(x => x.usuario === j.id).length;
   const equipo = e.equipo, cifra = (x, t) => h("span", {}, h("b.num", {}, x), " ", t);
   return h("section.panel.jugador" + color(j.id) + (j.conectado ? ".jugando-ya" : ""), {},
     h("div.fila.entre", {}, h("h2", {}, h("span.punto" + (j.conectado ? ".si" : ""), { title: j.conectado ? "Jugando ahora" : "Desconectado" }), h("span", { title: j.nombre }, j.nombre), trofeos(h, datos.torneos, j.id, soloDia)),
       j.sot !== null && h("button.sot", { title: "Fuerza del equipo", onclick: () => verSot(j) }, h("small", {}, "SOT"), " ", h("b.num", {}, j.sot))),
     h("div.fila.entre", {}, j.estado ? h("p.suave", {}, j.conectado ? (e.en_combate ? "Combatiendo en " : "En ") + lugar(T.mapas[e.mapa]) : "Visto el " + cuando(j.visto)) : h("p.suave", {}, "Aún no ha empezado"),
-      avisos > 0 && h("button.avisos", { onclick: () => { pestana = "historial"; pintarLocke(); pestanas.scrollIntoView({ block: "start", behavior: "smooth" }); } }, avisos === 1 ? "1 aviso" : `${avisos} avisos`)),
-    h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"))),
+      nuevos > 0 && h("button.avisos", { title: "Avisos sin revisar", onclick: () => verAvisos(j) }, `${nuevos} sin revisar`)),
+    h("div.fila.entre", {}, medallas(e), h("p.cifras.suave", {}, cifra(reloj(e.tiempo), ""), cifra(n, n === 1 ? "muerte" : "muertes"),
+      h("button.historicos", { title: "Avisos que ha tenido en todo el locke, también los revisados", onclick: () => verAvisos(j) }, cifra(total, total === 1 ? "aviso" : "avisos")))),
     h("div", {}, topeDe(e), !j.rom && datos.locke.roms > 0 && h("p.aviso", {}, "Todavía no tiene ROM asignada")),
     h("div.equipo", {}, [...Array(6)].map((_, i) => equipo[i] ? tarjetaMon(j.id, equipo[i]) : h("div.mon.vacio", {}))),
     h("div.fila.botones", {}, directo.viendo(j.id) ? h("button.directo-ya", { onclick: () => directo.cerrar(j.id) }, "Dejar de ver")
@@ -355,6 +357,7 @@ const FRASE = {
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
   anulado: d => `tenía anotad${d.que === "muerte" ? "a una muerte" : "o un encuentro"} (${especie(d.especie)}, ${lugar(d.lugar)}) que ${d.por} ha anulado: ${d.motivo}`,
   revisado: d => `tenía un aviso que ${d.por} ha dado por revisado: ${d.motivo}`,
+  descartado: d => `tenía un aviso que era un error y no cuenta. Lo quita ${d.por}: ${d.motivo}`,
   aviso_atras: d => `ha vuelto atrás en el tiempo: de ${reloj(d.de)} a ${reloj(d.a)}. Ha cargado un estado o una partida anterior`,
   aviso_hueco: d => `ha jugado ${Math.round((d.a - d.de) / 60)} min por fuera de Sincrolocke`,
   aviso_otra_partida: d => `ha cambiado a otra partida distinta (${d.nombre})`,
@@ -365,30 +368,55 @@ const FRASE = {
   aviso_nivel: d => `se ha pasado del nivel máximo de ${T.topes[d.medalla].lider} (${d.tope}). Antes del combate llevaba a ${d.mons.map(m => `${m.mote || especie(m.especie)} a nivel ${m.nivel}`).join(", ")}`,
   intercambio: d => `y ${quien(d.con)} han hecho un intercambio: da a ${unMon(d.da)} y recibe a ${unMon(d.recibe)}`,
   aviso_clon: d => `vuelve a tener a ${d.mote || especie(d.especie)}, que ya había cambiado con otro jugador. Ha seguido desde una partida de antes del intercambio`,
-  torneo: d => `organiza un torneo de Showdown con ${d.jugadores} jugadores`,
+  torneo_abre: d => `abre la inscripción de un torneo de Showdown, hasta el ${limite(d.cierra)}`,
+  torneo_plazo: d => `cambia la fecha límite del torneo de Showdown: el ${limite(d.cierra)}`,
+  torneo_apunta: d => d.otra ? "cambia el equipo con el que va al torneo de Showdown" : `se apunta al torneo de Showdown con ${d.cuantos === 1 ? "1 Pokémon" : `${d.cuantos} Pokémon`}`,
+  torneo_sale: () => "se borra del torneo de Showdown",
+  torneo: d => `pone en marcha un torneo de Showdown con ${d.jugadores} jugadores`,
   torneo_gana: d => `gana el torneo de Showdown, con ${d.jugadores} jugadores. En la final vence a ${quien(d.contra)}`,
-  torneo_cancelado: () => "cancela el torneo de Showdown que estaba en marcha",
+  torneo_cancelado: d => d.pocos ? "no puede hacer el torneo de Showdown: se ha acabado el plazo con menos de dos apuntados" : "cancela el torneo de Showdown que estaba en marcha",
   aviso_trucos: () => "tiene activados los trucos del emulador",
 };
-const aclarado = x => datos.historial.find(y => (y.tipo === "repetido" || y.tipo === "revisado") && y.datos.aviso === x.id);
+/** Lo último que dijo el administrador de un aviso: que está revisado, que era un repetido o que era un error. */
+const aclarado = x => x.cierre !== undefined ? x.cierre : datos.historial.find(y => ["repetido", "revisado", "descartado"].includes(y.tipo) && y.datos.aviso === x.id);
 const esAviso = x => x.tipo.startsWith("aviso_") && !aclarado(x);
-const aclarar = x => admin && x.tipo === "aviso_captura_extra" && !aclarado(x) && h("button.liso", { onclick: async () => {
+const CIERRE = { revisado: "revisado", repetido: "aclarado: el primero era un repetido", descartado: "no cuenta: era un error" };
+const aclarar = (x, tras = refrescar) => admin && x.tipo === "aviso_captura_extra" && !aclarado(x) && h("button.liso", { onclick: async () => {
   if (!confirm("¿El primero de esa ruta era de una línea evolutiva que ya tenía? El servidor lo comprobará, y quedará escrito en el historial que lo confirmas tú.")) return;
-  try { await api(`/lockes/${datos.locke.id}/repetido`, { aviso: x.id }); refrescar(); } catch (e) { alert(e.message); }
+  try { await api(`/lockes/${datos.locke.id}/repetido`, { aviso: x.id }); tras(); } catch (e) { alert(e.message); }
 } }, "Era un repetido");
-const revisar = x => admin && esAviso(x) && h("button.liso", { onclick: async () => {
-  const motivo = prompt("¿Por qué lo das por revisado? Dejará de salir arriba, y el motivo quedará escrito en el historial:");
-  if (motivo) try { await api(`/lockes/${datos.locke.id}/revisar`, { aviso: x.id, motivo }); refrescar(); } catch (e) { alert(e.message); }
+const revisar = (x, tras = refrescar) => admin && esAviso(x) && h("button.liso", { onclick: async () => {
+  const motivo = prompt("¿Por qué lo das por revisado? Dejará de salir en rojo, pero seguirá contando en sus avisos de siempre. El motivo quedará escrito en el historial:");
+  if (motivo) try { await api(`/lockes/${datos.locke.id}/revisar`, { aviso: x.id, motivo }); tras(); } catch (e) { alert(e.message); }
 } }, "Dar por revisado");
+const descartar = (x, tras = refrescar) => admin && x.tipo.startsWith("aviso_") && [undefined, null, "revisado"].includes(aclarado(x)?.tipo) && h("button.liso", { onclick: async () => {
+  const motivo = prompt("¿Por qué era un error? Dejará de contar en sus avisos, y el motivo quedará escrito en el historial:");
+  if (motivo) try { await api(`/lockes/${datos.locke.id}/revisar`, { aviso: x.id, motivo, error: true }); tras(); } catch (e) { alert(e.message); }
+} }, "Era un error");
+/** Todos los avisos de alguien desde que empezó el locke, también los que ya no salen en el historial. */
+async function verAvisos(j) {
+  const cuerpo = h("div.caja", {}, h("p.suave", {}, "Cargando…")), tras = () => { refrescar(); poner(); };
+  const pie = ({ tipo, momento, por, motivo }) => h("small", {}, tipo === "repetido" ? `Aclarado por ${por}: el primero era un repetido. No cuenta.` : `${tipo === "revisado" ? "Revisado" : "Era un error, no cuenta. Lo dice"} ${tipo === "revisado" ? "por " : ""}${por}, el ${cuando(momento)}: ${motivo}`);
+  async function poner() {
+    try {
+      const l = await api(`/lockes/${id}/avisos/${j.id}`), nuevos = l.filter(x => !x.cierre).length, total = l.filter(x => !x.cierre || x.cierre.tipo === "revisado").length;
+      cuerpo.replaceChildren(h("p", {}, h("b.num", {}, total), total === 1 ? " aviso en todo el locke" : " avisos en todo el locke", nuevos ? [", ", h("b.num", {}, nuevos), " sin revisar."] : total ? total === 1 ? ", ya revisado." : ", todos revisados." : "."),
+        l.length ? h("ul.sucesos.de-avisos", {}, l.map(x => h("li" + (x.cierre && x.cierre.tipo !== "revisado" ? ".nulo" : ""), {}, h("span" + (x.cierre ? "" : ".aviso"), {}, FRASE[x.tipo]?.(x.datos).replace(/^./, c => c.toUpperCase()) || x.tipo), h("small.num", {}, cuando(x.momento)), x.cierre && pie(x.cierre), h("div.fila", {}, aclarar(x, tras), revisar(x, tras), descartar(x, tras)))))
+          : h("p.suave", {}, "Nunca ha tenido ninguno."));
+    } catch (e) { cuerpo.replaceChildren(h("p.error", {}, e.message)); }
+  }
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Avisos de ${j.nombre}`), cuerpo, h("button", { onclick: () => ficha.close() }, "Cerrar")));
+  ficha.showModal(); await poner();
+}
 const dia = t => new Date(t * 1000).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, c => c.toUpperCase()), hora = t => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const SIGNO = { torneo: "⚔\uFE0E", torneo_gana: "★", torneo_cancelado: "✕", empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
+const SIGNO = { torneo: "⚔\uFE0E", torneo_abre: "⚔\uFE0E", torneo_plazo: "⚔\uFE0E", torneo_apunta: "⚔\uFE0E", torneo_sale: "✕", descartado: "✕", torneo_gana: "★", torneo_cancelado: "✕", empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
 const senal = x => x.datos.especie && x.tipo !== "anulado" ? sprite(x.datos.especie, x.tipo === "muerte" || x.tipo === "aviso_muerto_usado", x.datos.shiny)
   : h("span.signo" + (x.tipo === "medalla" || x.tipo === "torneo_gana" ? ".oro" : x.tipo.startsWith("aviso_") ? ".mal" : ""), { "aria-hidden": "true" }, SIGNO[x.tipo] || "!");
 const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.sucesos", {}, datos.historial.map((x, i, l) => h("li" + (i && dia(l[i - 1].momento) === dia(x.momento) ? "" : ".dia"), { "data-dia": dia(x.momento) }, senal(x),
-  h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b" + color(x.usuario), {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && (aclarado(x).tipo === "revisado" ? " (revisado)" : " (aclarado: el primero era un repetido)"), " ", aclarar(x), " ", revisar(x)), h("small.num", {}, hora(x.momento))))))
+  h("span" + (esAviso(x) ? ".aviso" : ""), {}, h("b" + color(x.usuario), {}, datos.jugadores.find(j => j.id === x.usuario)?.nombre || "Alguien"), " ", (FRASE[x.tipo] || (() => x.tipo))(x.datos), x.tipo.startsWith("aviso_") && aclarado(x) && ` (${CIERRE[aclarado(x).tipo]})`, " ", aclarar(x), " ", revisar(x), " ", descartar(x)), h("small.num", {}, hora(x.momento))))))
   : h("p.panel.vacia", {}, "Aquí quedará escrito todo lo que pase.");
 
-const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: soloDia, refrescar: refrescarYa, chapa: (u, n) => h("span.chapa" + color(u), {}, n),
+const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: soloDia, limite, sprite, nombre: m => m.mote || especie(m.especie), refrescar: refrescarYa, chapa: (u, n) => h("span.chapa" + color(u), {}, n),
   showdown: (j, equipo) => verShowdown({ ...j, gen: datos.jugadores.find(x => x.id === j.id)?.gen ?? null }, equipo).catch(x => alert(x.message)) }, datos);
 let calc = null;
 const danos = () => { calc ??= calculadora({ h, T, sprite, datos: () => datos, saber, vivo: (u, m) => !muerto(u, m.uid), nombre: unMon, cajas: async u => (await api(`/lockes/${id}/cajas/${u}`)).flatMap(x => x.mons) }); calc.actualiza(); return calc.nodo; };

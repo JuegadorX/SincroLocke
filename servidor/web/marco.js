@@ -1,4 +1,5 @@
 // La cabecera, igual en la web y en la app para jugar.
+import { vestir } from "/fiesta.js";
 import { botonVersion } from "/novedades.js";
 
 function botonTema(h) {
@@ -9,7 +10,9 @@ function botonTema(h) {
 
 /** `nombre`: quién ha entrado. `salir`: cierra su sesión. */
 export function cabecera(h, nombre, salir) {
-  document.querySelector("#cabecera").replaceChildren(...[h("a.marca", { href: "#", title: "Todos los lockes" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), botonVersion(h, () => { location.hash = "novedades"; }), h("span.hueco"), botonTema(h),
+  const nodo = document.querySelector("#cabecera");
+  nodo.replaceChildren(...[h("a.marca", { href: "#", title: "Todos los lockes" }, h("img", { src: "/icono.svg", alt: "" }), "Sincrolocke"), botonVersion(h, () => { location.hash = "novedades"; }), h("span.hueco"), botonTema(h),
     nombre && h("span.suave", {}, nombre), nombre && h("button.liso", { title: "Cerrar sesión", onclick: salir }, h("span.largo", {}, "Cerrar sesión"), h("span.corto", {}, "Salir"))].filter(Boolean));
+  vestir(h, nodo);
 }
 export const volverALista = h => h("a.volver", { href: "#" }, "← Todos los lockes");

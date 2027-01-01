@@ -39,9 +39,10 @@ CREATE TABLE IF NOT EXISTS copias(            -- partidas de justo antes de cada
   intercambio INTEGER NOT NULL REFERENCES intercambios(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), fichero TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS torneos(
   id INTEGER PRIMARY KEY AUTOINCREMENT, locke INTEGER NOT NULL REFERENCES lockes(id), por INTEGER NOT NULL REFERENCES usuarios(id), creado INTEGER NOT NULL,
-  momento INTEGER NOT NULL, estado TEXT NOT NULL CHECK(estado IN('abierto','acabado','cancelado')), ganador INTEGER REFERENCES usuarios(id));
+  momento INTEGER NOT NULL, estado TEXT NOT NULL CHECK(estado IN('abierto','acabado','cancelado')), ganador INTEGER REFERENCES usuarios(id),
+  cierra INTEGER);                            -- hasta cuándo se puede uno apuntar; sin combates, la inscripción sigue abierta
 CREATE UNIQUE INDEX IF NOT EXISTS un_torneo_abierto ON torneos(locke) WHERE estado='abierto';
-CREATE TABLE IF NOT EXISTS inscritos(         -- con el equipo y la fuerza que tenía cada uno al empezar el torneo
+CREATE TABLE IF NOT EXISTS inscritos(         -- con el equipo y la fuerza que tenía cada uno al apuntarse; `puesto` es 0 hasta que se hace el cuadro
   torneo INTEGER NOT NULL REFERENCES torneos(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), puesto INTEGER NOT NULL, sot INTEGER NOT NULL,
   equipo TEXT NOT NULL, PRIMARY KEY(torneo, usuario));
 CREATE TABLE IF NOT EXISTS combates(          -- `dice_a` y `dice_b`: quién ganó según cada uno; `decidido`: lo zanjó el administrador
@@ -107,7 +108,7 @@ class Base:
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
             c.execute("DROP TABLE IF EXISTS invitaciones")
-            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("lockes", "intercambios", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER"), ("jugadores", "regalos", "TEXT")):
+            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("lockes", "intercambios", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER"), ("jugadores", "regalos", "TEXT"), ("torneos", "cierra", "INTEGER")):
                 if col not in [f["name"] for f in c.execute(f"PRAGMA table_info({tabla})")]:
                     c.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
 

@@ -37,7 +37,7 @@ def pariente(con, L, U, especie, lineas, menos=(), hasta=None):
 def era_repetido(con, locke, aviso, por, lineas):
     """El administrador aclara un aviso de segunda captura: el primero de la ruta era un repetido. Devuelve lo anotado, o por qué no puede ser."""
     L, U, d = locke, aviso["usuario"], json.loads(aviso["datos"])
-    if con.execute("SELECT 1 FROM historial WHERE locke=? AND tipo='repetido' AND json_extract(datos,'$.aviso')=?", (L, aviso["id"])).fetchone():
+    if con.execute("SELECT 1 FROM historial WHERE locke=? AND tipo IN ('repetido','descartado') AND json_extract(datos,'$.aviso')=?", (L, aviso["id"])).fetchone():
         return "Ese aviso ya estaba aclarado."
     f = con.execute("SELECT * FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND anulado=0", (L, U, d["lugar"])).fetchone()
     if not f:
