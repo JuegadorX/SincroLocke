@@ -1,10 +1,11 @@
 """SOT y torneos."""
-import json, random, time
+import json, random, shutil, time
 
 import pytest
 
 from servidor import torneo as cuadro
 from servidor.fuerza import estadisticas, sot
+from test_navegador import node
 from test_servidor import CLAVE, envio, m, mon  # noqa: F401
 
 
@@ -214,3 +215,27 @@ def test_un_torneo_de_antes_de_la_inscripcion(tmp_path):
     b = Base(str(tmp_path))
     x = cuadro.lista(b, 1, 9)[0]
     assert x["inscripcion"] is False and x["cierra"] is None and x["jugadores"][0]["sot"] == 1000
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="necesita Node")
+def test_lo_que_ofrece_la_calculadora(t):
+    """De quién se puede elegir el equipo guardado, y contra quién le toca a cada uno."""
+    a, b, c = t.llena(3)
+    guion = "const { guardados, rival } = await import(process.argv[1]); import { readFileSync } from 'node:fs'; console.log(JSON.stringify(JSON.parse(readFileSync(0)).map(d => [guardados(d).map(j => [j.id, j.equipo[0].nivel]), rival(d)?.id ?? null])));"
+    ve = lambda: node(guion, "../torneo.js", entrada=[t.mira(u) for u in (a, b, c)])
+    assert ve() == [[[], None]] * 3
+    t.torneo(dict(cierra=int(time.time()) + 3600))
+    n = t.mira()["torneos"][0]["id"]
+    for u in (a, b, c):
+        t.torneo(dict(apuntarse=True), u, n)
+    assert ve() == [[[[a, 90]], None], [[[b, 89]], None], [[[c, 88]], None]]                     # hasta que se cierra, solo el propio
+    t.torneo(dict(cerrar=True), None, n)
+    todos = [[a, 90], [b, 89], [c, 88]]
+    assert ve() == [[todos, None], [todos, c], [todos, b]]                                       # el primero espera a su rival
+    with t.db.tx() as k:
+        k.execute("UPDATE jugadores SET estado=?", (json.dumps(envio(equipo=[mon(nivel=99)])["estado"]),))
+    assert ve()[0][0] == todos
+    t.torneo(dict(ronda=1, hueco=1, ganador=c, decidir=True), None, n)
+    assert ve() == [[todos, c], [todos, None], [todos, a]]
+    t.torneo(dict(cancelar=True), None, n)
+    assert ve() == [[[], None]] * 3

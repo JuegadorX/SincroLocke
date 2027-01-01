@@ -1,5 +1,5 @@
 """SQLite. El historial es de solo añadir: lo imponen disparadores de la propia base de datos."""
-import os, sqlite3, threading
+import json, os, sqlite3, threading
 from contextlib import contextmanager, suppress
 
 ESQUEMA = """
@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS lockes(
 CREATE TABLE IF NOT EXISTS jugadores(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
   entrenador INTEGER, tiempo INTEGER, estado TEXT, cajas TEXT, visto INTEGER, regalos TEXT,     -- regalos: lo que le ha dado la app
+  devolver TEXT,                                -- quién ha pedido que le vuelva a salir el Pokémon de evento de la Ruta 36, hasta que la app lo hace
   PRIMARY KEY(locke, usuario));
 CREATE TABLE IF NOT EXISTS miembros(
   locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id),
@@ -60,9 +61,15 @@ CREATE TABLE IF NOT EXISTS encuentros(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, lugar INTEGER NOT NULL,
   uid TEXT NOT NULL, especie INTEGER NOT NULL, nivel INTEGER NOT NULL, shiny INTEGER NOT NULL,
   momento INTEGER NOT NULL, capturado INTEGER NOT NULL DEFAULT 0,
-  anulado INTEGER NOT NULL DEFAULT 0,         -- 1: lo ha anulado el administrador; 2: era un repetido y se lo ha saltado
+  anulado INTEGER NOT NULL DEFAULT 0,         -- 1: lo ha anulado el administrador; 2: era un repetido y se lo ha saltado; 3: es de evento y va aparte
   repetido INTEGER);                          -- especie de su misma línea evolutiva que ya tenía
 CREATE UNIQUE INDEX IF NOT EXISTS un_encuentro_por_ruta ON encuentros(locke, usuario, lugar) WHERE anulado=0;
+CREATE TABLE IF NOT EXISTS huevos(            -- lo que ha salido de cada huevo; sigue aquí aunque evolucione, se intercambie o se libere
+  locke INTEGER NOT NULL REFERENCES lockes(id), usuario INTEGER NOT NULL REFERENCES usuarios(id), uid TEXT NOT NULL,
+  especie INTEGER NOT NULL, shiny INTEGER NOT NULL,
+  lugar INTEGER NOT NULL,                     -- dónde se abrió
+  origen INTEGER,                             -- quién le dio el huevo, como lo apunta el juego; nulo hasta que lo manda la app
+  PRIMARY KEY(locke, uid));
 CREATE TABLE IF NOT EXISTS muertes(
   id INTEGER PRIMARY KEY, locke INTEGER NOT NULL, usuario INTEGER NOT NULL, uid TEXT NOT NULL,
   especie INTEGER NOT NULL, mote TEXT NOT NULL, nivel INTEGER NOT NULL, lugar INTEGER NOT NULL,
@@ -102,13 +109,23 @@ class Base:
         self.cerrojo = threading.RLock()
         self.con.executescript("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
         antigua = not self.uno("SELECT 1 FROM sqlite_master WHERE name='miembros'")
+        sin_huevos = not self.uno("SELECT 1 FROM sqlite_master WHERE name='huevos'")
         self.con.executescript(ESQUEMA)
         with self.tx() as c:
             if antigua:                        # de cuando no había miembros: siguen dentro los que ya jugaban y el administrador
                 c.execute("INSERT OR IGNORE INTO miembros SELECT locke,usuario FROM jugadores")
                 c.execute("INSERT OR IGNORE INTO miembros SELECT l.id,u.id FROM lockes l, usuarios u WHERE u.admin=1")
+            if sin_huevos:                     # los que se abrieron antes de que se apuntaran, tal como estén ahora
+                primero = {}                   # quién lo tenía antes de intercambiarlo: el huevo lo abrió él
+                for x in c.execute("SELECT locke,de,a,doy,pido FROM intercambios WHERE estado='hecho' ORDER BY momento,id"):
+                    for quien, m in (x["de"], x["doy"]), (x["a"], x["pido"]):
+                        primero.setdefault((x["locke"], json.loads(m)["uid"]), quien)
+                for j in c.execute("SELECT locke,usuario,estado,cajas FROM jugadores").fetchall():
+                    for m in json.loads(j["estado"] or "{}").get("equipo", []) + [m for x in json.loads(j["cajas"] or "[]") for m in x["mons"]]:
+                        if not m["huevo"] and not m["nivel_captura"]:
+                            c.execute("INSERT OR IGNORE INTO huevos VALUES(?,?,?,?,?,?,?)", (j["locke"], primero.get((j["locke"], m["uid"]), j["usuario"]), m["uid"], m["especie"], m["shiny"], m["lugar"], m.get("origen")))
             c.execute("DROP TABLE IF EXISTS invitaciones")
-            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("lockes", "intercambios", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER"), ("jugadores", "regalos", "TEXT"), ("torneos", "cierra", "INTEGER")):
+            for tabla, col, tipo in (("lockes", "gen", "INTEGER"), ("lockes", "publico", "INTEGER NOT NULL DEFAULT 0"), ("lockes", "intercambios", "INTEGER NOT NULL DEFAULT 0"), ("encuentros", "repetido", "INTEGER"), ("jugadores", "regalos", "TEXT"), ("torneos", "cierra", "INTEGER"), ("jugadores", "devolver", "TEXT")):
                 if col not in [f["name"] for f in c.execute(f"PRAGMA table_info({tabla})")]:
                     c.execute(f"ALTER TABLE {tabla} ADD COLUMN {col} {tipo}")
 
@@ -138,7 +155,7 @@ class Base:
                 c.execute(f"DROP TRIGGER {g['name']}")
             for t in ("combates", "inscritos"):
                 c.execute(f"DELETE FROM {t} WHERE torneo IN (SELECT id FROM torneos WHERE locke {en})", ids)
-            for t in ("torneos", "intercambios", "roms_antes", "mensajes", "historial", "muertes", "encuentros", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
+            for t in ("torneos", "intercambios", "roms_antes", "mensajes", "historial", "muertes", "encuentros", "huevos", "turnos", "partidas", "roms", "vetados", "miembros", "jugadores"):
                 c.execute(f"DELETE FROM {t} WHERE locke {en}", ids)
             c.execute(f"INSERT INTO borrados SELECT id FROM lockes WHERE id {en}", ids)
             c.execute(f"DELETE FROM lockes WHERE id {en}", ids)

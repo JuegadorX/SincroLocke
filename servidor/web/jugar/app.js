@@ -245,6 +245,8 @@ function jugar(l, clave) {
     ruta: d => [d.repetido ? "ball" : d.hierba ? "ball" : "🎣", T.lugares[d.lugar], d.repetido ? "Pokémon repetido, puedes elegir el siguiente" : d.hierba ? "Área nueva, Pokémon no capturado" : "Área nueva, solo se puede pescar"],
     primero: d => [sprite(d.especie), `${T.especies[d.especie]} es el que cuenta`, `Es el primero de ${T.lugares[d.lugar]}.`],
     repetido: d => [sprite(d.especie), `${T.especies[d.especie]} está repetido`, `Ya tenías a ${T.especies[d.tenia]}. Puedes saltártelo: contará el siguiente de ${T.lugares[d.lugar]}.`],
+    evento: d => [sprite(d.especie), `${T.especies[d.especie]} es de evento`, `Puedes capturarlo: es legal y no gasta el de ${T.lugares[d.lugar]}.`],
+    devuelto: d => ["🌳", d.estaba ? "El evento de la Ruta 36 sigue en su sitio" : "El evento de la Ruta 36 ha vuelto", d.estaba ? "Aún no lo habías gastado. Ve a por él." : "Tienes otra oportunidad de capturarlo."],
     regalo: d => ["🎁", "Tienes un regalo en la mochila", d.objetos.map(({ objeto: o, cuantos }) => o === 50 ? `${cuantos} Carameloraros: 10 por cada medalla.` : o === 216 ? "El Repartir Exp." : `La MT${String(o - 327).padStart(2, "0")}, que te enseña Destello.`).join(" ")],
     movidos: d => ["🎁", d.cuantos === 1 ? "Tu Carameloraro ya está en Medicinas" : `Tus ${d.cuantos} Carameloraros ya están en Medicinas`, "Estaban en el bolsillo de Objetos por error."],
     mencion: d => ["💬", `${d.nombre} en el chat`, d.texto],
@@ -258,7 +260,7 @@ function jugar(l, clave) {
   const recuerda = (tipo, d) => {
     if (!T) return;
     const x = { tipo, d };
-    if (tipo === "ruta" || tipo === "primero" || tipo === "repetido") return ensena(x);
+    if (tipo === "ruta" || tipo === "primero" || tipo === "repetido" || tipo === "evento") return ensena(x);
     esperan.push(x);
     if (!visible) sigue();
   };

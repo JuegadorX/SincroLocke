@@ -65,7 +65,7 @@ class Consola:
         self.r = bytearray(0x400000)
         self.r[0x3FFE00:0x3FFE0F] = b"POKEMON HG\0\0IPK"
         tam = [0x100] * 42
-        tam[1], tam[2], tam[3], tam[41] = 0x30, 8 + 6 * 0xEC, 0x800, 0x12300
+        tam[1], tam[2], tam[3], tam[4], tam[41] = 0x30, 8 + 6 * 0xEC, 0x800, 0x44C, 0x12300
         self.base, desde = [], 0x60
         for n in range(42):
             d = 0x60 if n == 1 else desde if n else 0
@@ -118,6 +118,8 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
     c.combate([mon(az, pids[0], 100, ps=0)] + mios[1:], [salvaje], activo=mios[1]); foto(); foto()
     c.fin(); c.pon(2, 0, equipo(mios + [salvaje])); c.reloj(1100); foto()
     c.combate(mios, [otro], clase=1); foto(); foto()
+    c.fin(); foto(); c.pon(4, 0x2E0 + (0xA4 >> 3), bytes([1 << (0xA4 & 7)])); c.combate(mios, [mon(az, 7)]); foto(); foto()        # un Pokémon de evento
+    c.pon(4, 0x2E0 + (0xA4 >> 3), b"\0")
     c.fin(); c.pon(1, 0x1E, b"\x04"); foto(); foto()                # gana una medalla
     c.reloj(900); foto()
     c.pon(2, 4, b"\x09"); foto()
@@ -132,7 +134,8 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
     for m.r in fotos:
         espero.append([*v.mirar(), p.cajas()])
     tipos = [s["tipo"] for e in espero for s in e[1]]
-    assert tipos == ["encuentro", "activo", "muerte", "activo", "captura", "encuentro", "activo", "medalla", "atras"]
+    assert tipos == ["encuentro", "activo", "muerte", "activo", "captura", "encuentro", "activo", "encuentro", "activo", "medalla", "atras"]
+    assert [s["evento"] for e in espero for s in e[1] if s["tipo"] == "encuentro"] == [False, False, True]
     assert len(next(s for e in espero for s in e[1] if s["tipo"] == "medalla")["equipo"]) in (3, 4)
     rutas = []
     for i, f in enumerate(fotos):
@@ -146,7 +149,7 @@ def test_los_dos_lectores_ven_lo_mismo(tmp_path, semilla):
 
 def test_lee_un_pokemon_conocido():
     a = struct.pack("<HHIIBBBB", 163, 0, 7, 8, 70, 15, 0, 7) + bytes(7) + b"\x4d" + bytes(8)             # 70 de amistad y 77 de belleza
-    bloques = [a, struct.pack("<4H", 33, 0, 0, 0) + bytes(22) + struct.pack("<H", 177), struct.pack("<11H", 0x132, 0x139, 0xFFFF, *[0] * 8) + bytes(10), bytes(32)]
+    bloques = [a, struct.pack("<4H", 33, 0, 0, 0) + bytes(20) + struct.pack("<2H", 2014, 177), struct.pack("<11H", 0x132, 0x139, 0xFFFF, *[0] * 8) + bytes(10), bytes(32)]
     casos = []
     for pid in range(0, 1 << 18, 1 << 13):
         o = lector.ORDEN[(pid >> 13 & 31) % 24]
@@ -157,21 +160,24 @@ def test_lee_un_pokemon_conocido():
         casos.append(struct.pack("<IHH", pid, 0, suma) + lector.cifrar(c, suma) + lector.cifrar(bytes(p), pid))
     casos += [casos[0][:20] + bytes([casos[0][20] ^ 1]) + casos[0][21:], bytes(0xEC)]
     guion = """import { readFileSync } from "fs"; const { pokemon } = await import(process.argv[1]);
-      console.log(JSON.stringify(JSON.parse(readFileSync(0, "utf8")).map(x => { const m = pokemon(new Uint8Array(Buffer.from(x, "base64"))); return m && [m.especie, m.mote, m.nivel, m.ps, m.ps_max, m.lugar, m.amistad, m.belleza]; })));"""
-    assert node(guion, "lector.js", entrada=[base64.b64encode(x).decode() for x in casos]) == [[163, "HO", 2, 10, 14, 177, 70, 77]] * 32 + [False, None]
+      console.log(JSON.stringify(JSON.parse(readFileSync(0, "utf8")).map(x => { const m = pokemon(new Uint8Array(Buffer.from(x, "base64"))); return m && [m.especie, m.mote, m.nivel, m.ps, m.ps_max, m.lugar, m.origen, m.amistad, m.belleza]; })));"""
+    assert node(guion, "lector.js", entrada=[base64.b64encode(x).decode() for x in casos]) == [[163, "HO", 2, 10, 14, 177, 2014, 70, 77]] * 32 + [False, None]
     assert [t[100] for t in lector.TABLA] == [1000000, 600000, 1640000, 1059860, 800000, 1250000] and (lector.nivel(3, 134), lector.nivel(3, 135)) == (4, 5)
 
 
 VIGILA = """
 import assert from "node:assert/strict"; const { Vigilante } = await import(process.argv[1]);
 const mon = (uid, especie, nivel = 2) => ({ uid, especie, mote: "HO", nivel, ps: 10, ps_max: 14, huevo: false }), a = mon("a", 152), riv = mon("b", 163);
-const nueva = () => ({ e: [a], c: null, k: [], t: 0, m: 0, jugador() { return { nombre: "A", entrenador: 1, dinero: 0, medallas: this.m, tiempo: this.t }; }, mapa: () => 33, bolas: () => 5, equipo() { return this.e; }, cajas() { return this.k; }, combate() { return this.c; } });
+const nueva = () => ({ e: [a], c: null, k: [], t: 0, m: 0, jugador() { return { nombre: "A", entrenador: 1, dinero: 0, medallas: this.m, tiempo: this.t }; }, mapa: () => 33, bolas: () => 5, ev: false, marca() { return this.ev; }, equipo() { return this.e; }, cajas() { return this.k; }, combate() { return this.c; } });
 { const p = nueva(), v = new Vigilante(p), da = (...x) => assert.deepEqual(x.map(() => v.mirar()[1].map(s => s.tipo)), x);
   da([]);
   p.c = { clase: 0, mio: [a], rival: [riv], activos: [a], enfrente: 163 }; da([], ["encuentro", "activo"], []);
   p.c = { ...p.c, mio: [{ ...a, ps: 0 }] }; da(["muerte"], []);
   p.c = null; p.k = [{ mons: [riv] }]; da(["captura"], []);
   p.t = 50; da([]); p.t = 49; da(["atras"], []); }
+for (const [clase, ev, es] of [[0, false, false], [0, true, true], [0x100, false, true]]) {      // salvaje, fijo del mapa y legendario errante
+  const p = nueva(), v = new Vigilante(p); p.ev = ev; p.c = { clase, mio: [a], rival: [riv], activos: [a], enfrente: 163 }; v.mirar();
+  assert.equal(v.mirar()[1].find(s => s.tipo === "encuentro").evento, es); }
 { const p = nueva(); p.e = [{ ...a, nivel: 13 }, { ...a, uid: "c", huevo: true }];       // el nivel que cuenta es el de antes del combate
   let v = new Vigilante(p); const pasa = (n = 1) => Array.from({ length: n }, () => v.mirar()[1]).flat().filter(s => s.tipo === "medalla"), niveles = l => l.map(s => [s.medalla, s.equipo.map(m => m.nivel)]);
   pasa(30); const pelea = { clase: 1, mio: [a], rival: [riv], activos: [a], enfrente: 163 };
@@ -212,6 +218,8 @@ assert.deepEqual(mira(328, 2), [[50, 999], [0, 0]]); pon(328, 50, 1); pon(0, 17,
 assert.equal(r.recolocar(p), 10); assert.deepEqual(mira(0, 4), [[17, 3], [79, 4], [0, 0], [0, 0]]); assert.equal(r.cuantos(p, 50), 11); assert(!r.descolocados(p) && !r.recolocar(p));
 pon(1, 216, 1); pon(2, 0, 0);
 pon(165, 445, 1); assert(r.pesca(p)); for (let i = 0; i < 165; i++) pon(i, 20 + i, 1); assert(!r.meter(p, 216)); assert.deepEqual(mira(165, 1), [[445, 1]]);      // lleno: no pisa el bolsillo de al lado
+{ const q = { m: true, marca(i, x) { assert.equal(i, 0x1C2); if (x !== undefined) this.m = !!x; return this.m; } };       // el árbol de la Ruta 36
+  assert.equal(r.devolver(q, 40), null); assert(q.m); assert.equal(r.devolver(q, 41), false); assert(!q.m); assert.equal(r.devolver(q, 41), true); }
 assert(r.anda([1, 5, 5], [1, 6, 5]) && !r.anda([1, 5, 5], [1, 5, 5]) && !r.anda([1, 5, 5], [2, 6, 5]) && !r.anda([1, 5, 5], [1, 9, 5]) && !r.anda(null, [1, 5, 5]));
 const rom = new Uint8Array(0x8000), w = new DataView(rom.buffer); w.setUint32(0x20, 0x4000, true); w.setUint32(0x28, 0x2000000, true); w.setUint32(0x2C, 0x1000, true);
 assert.equal(r.ensenan(rom), null); w.setUint32(0x4100, 0xDEC00621, true); assert.equal(r.ensenan(rom), null);

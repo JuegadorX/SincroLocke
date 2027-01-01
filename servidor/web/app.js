@@ -1,7 +1,7 @@
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
 import { h, vistaLocke } from "/locke.js";
 import { cabecera, volverALista } from "/marco.js";
-import { novedades, version } from "/novedades.js";
+import { enlaceCodigo, novedades, version } from "/novedades.js";
 import { borrar } from "/jugar/almacen.js";
 
 const $ = s => document.querySelector(s);
@@ -44,7 +44,7 @@ function pantallaEntrar(nueva = location.hash.startsWith("#invitacion")) {
       if (nueva || location.hash.startsWith("#invitacion")) history.replaceState(null, "", "/");
       pintar();
     }),
-    h("div.panel.otra", {}, h("span", {}, nueva ? "¿Ya tienes cuenta?" : "¿Aún no tienes cuenta?"), h("button", { onclick: () => pantallaEntrar(!nueva) }, nueva ? "Entrar" : "Crear cuenta")), version && h("small.pie", {}, `v${version}`)));
+    h("div.panel.otra", {}, h("span", {}, nueva ? "¿Ya tienes cuenta?" : "¿Aún no tienes cuenta?"), h("button", { onclick: () => pantallaEntrar(!nueva) }, nueva ? "Entrar" : "Crear cuenta")), h("small.pie", {}, version && `v${version} · `, enlaceCodigo(h))));
 }
 
 // --- lista de lockes ---
@@ -81,7 +81,8 @@ async function pantallaLockes(dentro) {
       : !pub.length && h("p.panel.vacia", {}, yo.admin ? "Todavía no hay ningún locke. Crea el primero aquí abajo." : `Todavía no estás en ningún locke. Dile al administrador que añada a ${yo.nombre}.`),
     pub.filter(p => !l.some(x => x.id === p.id)).map(p => invitacion(p)),
     comoJugar(),
-    yo.admin && h("details.crear", { open: !l.length || l.some(x => !x.final_sha && !x.roms) }, h("summary", {}, "Crear un locke"), nuevoLocke(l.filter(x => !x.final_sha && !x.roms))));
+    yo.admin && h("details.crear", { open: !l.length || l.some(x => !x.final_sha && !x.roms) }, h("summary", {}, "Crear un locke"), nuevoLocke(l.filter(x => !x.final_sha && !x.roms))),
+    h("small.pie", {}, enlaceCodigo(h)));
 }
 
 async function subirRoms(id, original, randomizadas, estado, comun) {

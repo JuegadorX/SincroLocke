@@ -5,7 +5,7 @@ import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
 import { Cerrado, curvas, Partida, TAM, Vigilante } from "./lector.js";
-import { ajustar, anda, CARAMELO, cuantos, descolocados, DESTELLO, elegir, ensenan, meter, pesca, recolocar, REPARTIR, sitio } from "./regalos.js";
+import { ajustar, anda, CARAMELO, cuantos, descolocados, DESTELLO, devolver, elegir, ensenan, meter, pesca, recolocar, REPARTIR, sitio } from "./regalos.js";
 import { decidir, desempaquetar, empaquetar, ganaLocal, gunzip, gzip, gzipAparte, leerPartida, Nube } from "./nube.js";
 
 const PASO = 1000 / 59.8261, SAV = 524288;
@@ -16,7 +16,7 @@ const VERSION = 1;                                    // súbela si cambia el em
 export class Juego {
   /** Se crea dentro de la pulsación de «Jugar»: el iPhone solo deja sonar lo que nace de un toque. */
   constructor({ locke, clave, token, lienzos, zona, avisa, para, corta, alAcelerar, alMirar, alChat, alMencion, recuerda }) {
-    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, cuesta: 0, alAcelerar, recuerda, dar: [] });
+    Object.assign(this, { locke, clave, avisa, para, marcha: false, listo: false, roto: false, velocidad: 100, veces: 1, cuesta: 0, alAcelerar, recuerda, dar: [], devolver: false, devuelto: false });
     this.lienzos = lienzos.map(c => c.getContext("2d", { alpha: false }));
     this.imagenes = this.lienzos.map(c => c.createImageData(256, 192));
     this.mandos = new Controles(zona, lienzos[1], () => this.acelerar());
@@ -276,8 +276,11 @@ export class Juego {
       this.caramelos = r.caramelos || 0;
       if (r.prestada !== this.prestada) { this.prestada = r.prestada; this.tenia = 1; this.menos = 0; }
     }
+    if (!r.devolver) this.devuelto = false;              // las respuestas que ya venían de camino aún lo piden
+    this.devolver = !!r.devolver && !this.devuelto;
     if (r.lugar && r.lugar !== this.lugar) { this.lugar = r.lugar; this.recordado = false; }
-    if (r.encuentro) {
+    if (r.encuentro?.evento) this.recuerda("evento", r.encuentro);
+    else if (r.encuentro) {
       this.recordado = !r.encuentro.tenia;            // tras saltarse un repetido se recuerda que aún falta el de la ruta
       this.recuerda(r.encuentro.tenia ? "repetido" : "primero", r.encuentro);
     }
@@ -289,10 +292,16 @@ export class Juego {
 
   /** Pone en la mochila lo que diga el servidor, solo mientras el jugador da un paso. */
   regalar(estado, sucesos) {
-    if (!this.dar.length && !this.caramelos && !descolocados(this.partida) || estado.en_combate) { this.sitio = null; return; }
+    if (!this.dar.length && !this.caramelos && !this.devolver && !descolocados(this.partida) || estado.en_combate) { this.sitio = null; return; }
     const antes = this.sitio, p = this.partida;
     this.sitio = sitio(p);
     if (!anda(antes, this.sitio)) return;
+    const estaba = this.devolver ? devolver(p, estado.mapa) : null;
+    if (estaba !== null) {
+      this.devolver = false; this.devuelto = true; this.tPunto = -Infinity;
+      sucesos.push({ tipo: "devuelto", mapa: estado.mapa, estaba });
+      this.recuerda("devuelto", { estaba });
+    }
     const movidos = recolocar(p), puestos = [];
     if (movidos) { this.recuerda("movidos", { cuantos: movidos }); this.tPunto = -Infinity; }
     for (const que of this.dar) {

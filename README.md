@@ -32,7 +32,8 @@ La página del locke es la misma en la web, en la app y en el menú de pausa ☰
 Encima del juego, sin pararlo, sale un aviso:
 
 - al entrar en una ruta con Pokémon salvajes de la que aún no tienes el tuyo. Si allí solo salen en el agua, avisa cuando tengas una caña o la MO de Surf;
-- en el primer combate de la ruta: si ese es el que cuenta, o si es repetido (ya tenías uno de su línea evolutiva) y puedes saltártelo.
+- en el primer combate de la ruta: si ese es el que cuenta, o si es repetido (ya tenías uno de su línea evolutiva) y puedes saltártelo;
+- al entrar en combate con un Pokémon de evento: que es legal y no gasta el de la ruta.
 
 Lo decide el servidor con las mismas reglas del historial, así que sin conexión no salen.
 
@@ -43,6 +44,16 @@ Al dar un paso, cada jugador recibe en la mochila un **Repartir Exp** y una **MT
 Las ROM randomizadas cambian lo que enseñan las MT. Si alguna de la suya enseña Destello, recibe esa. Si no, la app le presta una que no tenga, de un número que aprenden casi todas las especies: enseña Destello hasta que la gasta, y después ese número vuelve al ataque de su ROM. Si entretanto consigue una de verdad con el mismo número, la primera que use será Destello y la otra, su ataque. La descripción en la mochila es siempre la del ataque de su ROM.
 
 No se modifican ni las ROM ni las partidas guardadas: se hace en la memoria del emulador (`servidor/web/jugar/regalos.js`), y los objetos quedan en la partida cuando el jugador guarda. Se dan una vez. Si vuelve a un punto anterior, los recibe de nuevo, y si muere un Pokémon que sabía Destello, recibe otra MT. Queda anotado en el historial.
+
+### Pokémon de evento
+
+Los Pokémon fijos del mapa contra los que se combate son legales y van aparte: se pueden capturar aunque ya tengas el de la ruta, y no lo gastan. Son el árbol de la Ruta 36, el Gyarados del Lago de la Furia, los Snorlax, el Lapras de la Cueva Unión, los Electrode de la base Rocket y los legendarios, también los que van de ruta en ruta. La app los reconoce porque el juego enciende una marca al empezar esos combates, así que da igual qué Pokémon haya puesto el randomizador. Las trampas del suelo de la base Rocket no la encienden: cuentan como salvajes normales. Los regalos y los huevos no son un combate, así que nunca han dado aviso.
+
+Si alguien derrota al de la Ruta 36 o huye, el administrador puede devolvérselo desde la pestaña **Rutas**. La próxima vez que ese jugador dé un paso fuera de esa ruta, su app apaga en la memoria del juego la marca que lo esconde, y el árbol vuelve a estar en su sitio. Queda anotado en el historial. Solo se puede con ese.
+
+### Huevos
+
+La pestaña **Huevos** enseña lo que le ha salido a cada uno, con una fila por quien da el huevo (el Sr. Pokémon, Primo o la guardería). La app sabe que un Pokémon salió de un huevo porque el juego le pone nivel de captura 0, así que también salen los que se abrieron antes de que existiera la pestaña; de esos se apunta la especie que fueran entonces, aunque ya hubieran evolucionado. Lo apuntado se queda aunque el Pokémon evolucione, se intercambie o se libere. De los huevos sin abrir no se dice nada.
 
 ### Carameloraros por medalla
 
@@ -119,7 +130,7 @@ sudo sincrolocke-gestion aprende < aprende.json          # en el servidor
 
 ### Calculadora de daño
 
-En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de cualquiera o puestos a mano, y sale cuánto se quitan con cada ataque y en cuántos golpes caen, además de a qué tipos es débil cada uno y por cuánto. Se pueden cambiar el nivel, los PS, los estados, las subidas de estadísticas y el clima. Usa la potencia de los ataques de vuestra ROM y tiene dos reglas: las de HeartGold y las de Showdown, para los torneos. Las cuentas se han comparado con el simulador de Pokémon Showdown, y `tests/danos.json` guarda una muestra.
+En la pestaña **Calculadora** se eligen dos Pokémon, del equipo o las cajas de cualquiera o puestos a mano, y sale cuánto se quitan con cada ataque y en cuántos golpes caen, además de a qué tipos es débil cada uno y por cuánto. Se pueden cambiar el nivel, los PS, los estados, las subidas de estadísticas y el clima. Usa la potencia de los ataques de vuestra ROM y tiene dos reglas: las de HeartGold y las de Showdown, para los torneos. También se pueden elegir los equipos tal como se guardaron para el torneo en marcha: durante la inscripción solo sale el tuyo; con el cuadro hecho, los de todos, y un botón te pone contra tu rival. Las cuentas se han comparado con el simulador de Pokémon Showdown, y `tests/danos.json` guarda una muestra.
 
 ### SOT y torneos en Showdown
 
@@ -170,6 +181,7 @@ Para actualizar, `git pull` y repite `instalar.sh`. Si alguien olvida su contras
 | Capturar un segundo Pokémon en la ruta | Aviso |
 | Cambiar un Pokémon y seguir desde una copia de antes, para tener los dos | Aviso: vuelve a tener uno que ya había cambiado |
 | El primero de la ruta es de una línea evolutiva que ya tenía | Puede saltárselo sin aviso: cuenta el siguiente. Si lo captura, cuenta ese |
+| Capturar un Pokémon de evento | Nada: es legal y no cuenta como el de la ruta |
 | Pasarse del nivel máximo de un gimnasio | Aviso al ganar la medalla. Cuenta el equipo de antes del combate: subir de nivel durante la pelea vale |
 | Jugar por fuera de Sincrolocke | Aviso al volver, si ha avanzado el tiempo de juego |
 | Quedarse sin internet | Se guarda todo y se envía al volver la conexión |

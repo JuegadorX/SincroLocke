@@ -1,9 +1,10 @@
-import copy, hashlib, sqlite3, time
+import copy, hashlib, json, sqlite3, time
 
 import pytest
 from starlette.testclient import TestClient
 
-from servidor.app import crear_app
+from servidor.app import MAPAS, crear_app
+from servidor.db import Base
 from servidor.seguridad import cifrar_clave
 
 X = {"X-Sincrolocke": "1"}
@@ -127,6 +128,7 @@ def test_actualizar_una_base_antigua(m):
         c.execute("ALTER TABLE lockes DROP COLUMN gen")
         c.execute("ALTER TABLE lockes DROP COLUMN publico")
         c.execute("ALTER TABLE encuentros DROP COLUMN repetido")
+        c.execute("ALTER TABLE jugadores DROP COLUMN devolver")
         c.execute("CREATE TABLE invitaciones(huella TEXT PRIMARY KEY, caduca INTEGER NOT NULL, usada_por INTEGER REFERENCES usuarios(id))")
         c.execute("INSERT INTO invitaciones VALUES('x',1,?)", (m.ana_id,))
         c.execute("INSERT INTO usuarios(nombre,clave,creado) VALUES('mirona','x',0)")
@@ -516,6 +518,45 @@ def test_repetido_se_puede_saltar(m):
     assert m.tipos()[-1] == "aviso_captura_extra"
 
 
+def test_los_de_evento_van_aparte(m):
+    ev = lambda uid, especie: dict(cruce(uid, especie), evento=True)
+    coge = lambda uid: dict(tipo="captura", mapa=33, uid=uid)
+    r = m.manda(envio(sucesos=[ev("000000e1", 242)], en_combate=True)).json()
+    assert r["encuentro"]["evento"] is True and r["encuentro"]["especie"] == 242 and r["falta"]            # lo primero de la ruta es un evento: no la gasta
+    r = m.manda(envio(101, sucesos=[cruce("0000000a", 163)], en_combate=True)).json()
+    assert "evento" not in r["encuentro"]
+    m.manda(envio(102, sucesos=[coge("0000000a")]))
+    assert rutas(m) == ([(163, 1)], [])
+    e = envio(103, sucesos=[ev("000000e2", 150), coge("000000e2")])                                        # y con la ruta ya ocupada no hay aviso
+    m.manda(e)
+    m.manda(e)
+    assert [(x["especie"], x["capturado"]) for x in m.ver()["eventos"]] == [(242, 0), (150, 1)] and rutas(m) == ([(163, 1)], [])
+    assert not [t for t in m.tipos() if t.startswith("aviso_")] and m.tipos().count("evento") == 2
+    assert [h["datos"].get("evento") for h in m.ver()["historial"] if h["tipo"] == "captura"] == [True, None]
+    m.manda(envio(104, sucesos=[dict(tipo="muerte", mapa=33, mon=mon("000000e2", especie=150, ps=0), rival=163)]))
+    assert m.ver()["muertes"][0]["uid"] == "000000e2"
+    m.manda(envio(105, equipo=[mon(), mon("000000e1", especie=242)]))                                       # aunque la captura solo se vea después, en el equipo
+    assert [x["capturado"] for x in m.ver()["eventos"]] == [1, 1]
+    m.manda(envio(106, sucesos=[cruce("000000e3", 151), coge("000000e3")]))                                 # una app de antes, que no lo dice: como siempre
+    assert m.tipos()[-1] == "aviso_captura_extra"
+
+
+def test_devolver_el_evento(m):
+    pide = lambda quien=m.jefe, dar=True, u=None: quien.post(f"/api/lockes/{m.id}/evento", json=dict(usuario=u or m.ana_id, dar=dar)).status_code
+    hecho = dict(tipo="devuelto", mapa=33, estaba=False)
+    assert pide(m.ana) == 403 and pide() == 404 and pide(u=999) == 404
+    assert m.manda(envio(sucesos=[hecho])).json()["devolver"] is False and "devuelto" not in m.tipos()       # nadie lo había pedido
+    assert pide() == 200 and m.ver()["devolver"] == [m.ana_id] and m.manda(envio(101)).json()["devolver"] is True
+    assert pide(dar=False) == 200 and m.ver()["devolver"] == [] and m.manda(envio(102)).json()["devolver"] is False
+    assert pide() == 200
+    assert m.manda(envio(103, sucesos=[hecho, hecho])).json()["devolver"] is False
+    h = [x["datos"] for x in m.ver()["historial"] if x["tipo"] == "devuelto"]
+    assert h == [dict(lugar=184, por="jefe", estaba=False)] and m.ver()["devolver"] == []
+    mapa = next(i for i, x in enumerate(MAPAS) if x == 184)
+    m.manda(envio(104, mapa=mapa, sucesos=[dict(cruce("000000e1", 242), mapa=mapa, evento=True), dict(tipo="captura", mapa=mapa, uid="000000e1")]))
+    assert pide() == 409 and pide(dar=False) == 200
+
+
 def test_repetido_capturado_o_primero_nuevo_no_dejan_pasar(m):
     equipo = [mon(), mon("000000b1", especie=164)]
     m.manda(envio(equipo=equipo))
@@ -819,3 +860,34 @@ def test_intermedios():
     from servidor.app import WEB, TOPES
     I = json.load(open(f"{WEB}/tablas.json", encoding="utf8"))["intermedios"]
     assert I["2"] == [["Tu rival", "18", "Pueblo Azalea"]] and all(int(i) < len(TOPES) and len(x) == 3 for i, l in I.items() for x in l)
+
+
+def test_huevos(m):
+    abierto = lambda uid, especie=172, **k: mon(uid, especie=especie, nivel_captura=0, lugar=128, **k)
+    huevos = lambda: [(x["usuario"], x["uid"], x["especie"], x["origen"]) for x in m.ver()["huevos"]]
+    m.manda(envio(equipo=[mon(), mon("000000b1", especie=172, huevo=True, nivel_captura=0)]))
+    assert huevos() == []                                                                                  # cerrado no se cuenta qué lleva
+    m.manda(envio(101, equipo=[mon(), abierto("000000b1")]))
+    assert huevos() == [(m.ana_id, "000000b1", 172, None)]
+    assert [x["datos"] for x in m.ver()["historial"] if x["tipo"] == "huevo"] == [dict(uid="000000b1", especie=172, lugar=128, shiny=False)]
+    assert m.manda(dict(envio(102, equipo=[mon(), abierto("000000b1", 25, origen=2014)]), cajas=[dict(nombre="CAJA 1", mons=[abierto("000000b2", 175, origen=2013)])])).status_code == 200
+    assert huevos() == [(m.ana_id, "000000b1", 172, 2014), (m.ana_id, "000000b2", 175, 2013)]              # sigue siendo lo que salió, aunque haya evolucionado
+    assert m.manda(dict(envio(103), cajas=[])).status_code == 200
+    assert len(huevos()) == 2 and m.tipos().count("huevo") == 1                                            # ni se pierden al soltarlos ni se anota lo que no se vio abrir
+
+
+def test_huevos_de_antes(tmp_path):
+    db = Base(str(tmp_path))
+    k = lambda uid, **x: mon(uid, nivel_captura=0, **x)
+    with db.tx() as c:
+        c.execute("INSERT INTO usuarios(id,nombre,clave,admin,creado) VALUES(1,'a','',1,0),(2,'b','',0,0)")
+        c.execute("INSERT INTO lockes(id,nombre,creado) VALUES(1,'x',0)")
+        for u, equipo, caja in (1, [mon(), k("000000c1")], []), (2, [k("000000c2", huevo=True)], [k("000000c3"), k("000000c4")]):
+            c.execute("INSERT INTO jugadores(locke,usuario,estado,cajas) VALUES(1,?,?,?)", (u, json.dumps(dict(equipo=equipo)), json.dumps([dict(nombre="C", mons=caja)])))
+        c.execute("INSERT INTO intercambios(locke,de,a,doy,pido,estado,creado,momento) VALUES(1,1,2,?,?,'hecho',5,5)", (json.dumps(k("000000c4")), json.dumps(k("000000c1"))))
+        c.execute("DROP TABLE huevos")
+    db.con.close()
+    db = Base(str(tmp_path))
+    assert sorted(tuple(f.values()) for f in db.todo("SELECT uid,usuario FROM huevos")) == [("000000c1", 2), ("000000c3", 2), ("000000c4", 1)]
+    db.borrar_lockes([1])
+    assert not db.todo("SELECT 1 FROM huevos")

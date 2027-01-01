@@ -69,8 +69,8 @@ _MON = dict(
     uid=uid, especie=rango(1, 493), mote=lambda v: texto(v, 12), nivel=rango(0, 100), amistad=rango(0, 255), belleza=rango(0, 255), exp=rango(0, 2**32 - 1),
     ps=rango(0, 9999), ps_max=rango(0, 9999), estado=rango(0, 2**32 - 1), objeto=rango(0, 65535), habilidad=rango(0, 255),
     naturaleza=rango(0, 24), movs=lambda v: lista(v, 4, rango(0, 65535)), ivs=_seis(31), evs=_seis(255), shiny=booleano,
-    huevo=booleano, genero=rango(0, 3), forma=rango(0, 31), lugar=rango(0, 65535), nivel_captura=rango(0, 127))
-mon = lambda v: dic(v, _MON, ("ps", "ps_max", "estado", "amistad", "belleza"))        # amistad y belleza: no están en lo que se guardó antes de que se mandaran
+    huevo=booleano, genero=rango(0, 3), forma=rango(0, 31), lugar=rango(0, 65535), origen=rango(0, 65535), nivel_captura=rango(0, 127))
+mon = lambda v: dic(v, _MON, ("ps", "ps_max", "estado", "amistad", "belleza", "origen"))        # amistad, belleza y origen: no están en lo que se guardó antes de que se mandaran
 
 _caja = lambda v: dic(v, dict(nombre=lambda x: texto(x, 20), mons=lambda x: lista(x, 30, mon)))
 _estado = lambda v: dic(v, dict(
@@ -85,7 +85,7 @@ def _suceso(v):
     t = v.get("tipo")
     comun = dict(tipo=lambda x: x, mapa=rango(0, 539))
     if t == "encuentro":
-        return dic(v, comun | dict(mon=mon, bolas=rango(0, 99999), clase=rango(0, 2**32 - 1)))
+        return dic(v, comun | dict(mon=mon, bolas=rango(0, 99999), clase=rango(0, 2**32 - 1), evento=booleano), ("evento",))
     if t == "captura":
         return dic(v, comun | dict(uid=uid))
     if t == "muerte":
@@ -100,6 +100,8 @@ def _suceso(v):
         return dic(v, comun | dict(objeto=lambda x: x if type(x) is int and x in (CARAMELO, REPARTIR) else ent(x, *MTS), tiempo=rango(0, 1000 * 3600), prestada=booleano, cuantos=rango(1, 160)), ("cuantos",))
     if t == "gastada":
         return dic(v, comun | dict(objeto=rango(*MTS), tiempo=rango(0, 1000 * 3600)))
+    if t == "devuelto":
+        return dic(v, comun | dict(estaba=booleano))
     raise Invalido("suceso desconocido")
 
 

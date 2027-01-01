@@ -1,5 +1,6 @@
 // La pestaña «Calculadora»: cuánto se quitan dos Pokémon, sean de quien sean o puestos a mano. Las cuentas están en calcula.js.
 import { TIPOS, debilidades, estadisticas, golpe, rapidez, tiposDe } from "./calcula.js";
+import { guardados, rival } from "./torneo.js";
 
 const A_MANO = "mano", EST = ["PS", "Ataque", "Defensa", "Velocidad", "At. Esp.", "Def. Esp."], CORTO = ["PS", "At.", "Def.", "Vel.", "At. E.", "Def. E."];
 const ESTADOS = [["", "Ninguno"], ["quemado", "Quemado"], ["envenenado", "Envenenado"], ["paralizado", "Paralizado"], ["dormido", "Dormido"], ["congelado", "Congelado"]];
@@ -19,31 +20,44 @@ export function calculadora(P) {
   const gen = () => P.datos().jugadores.find(j => j.id === P.datos().yo)?.gen ?? P.datos().jugadores.find(j => j.gen !== null)?.gen ?? 4;
   const genDe = l => P.datos().jugadores.find(j => j.id === l.u)?.gen ?? gen(), manda = () => reglas === "juego" ? 4 : gen() || 9;
 
+  /** `l.t`: no es su equipo de ahora, sino el que se guardó al apuntarse al torneo en marcha. */
   function lado(turno) {
-    const l = { u: null, m: null, nivel: null, ps: null, estado: "", sube: [0, 0, 0, 0, 0, 0], reflejo: false, pantalla: false, cajas: [], mano: null };
-    const deQuien = h("select", { "aria-label": "De quién", onchange: () => { l.u = deQuien.value === A_MANO ? A_MANO : +deQuien.value; elegirDe(); } });
+    const l = { u: null, t: false, m: null, nivel: null, ps: null, estado: "", sube: [0, 0, 0, 0, 0, 0], reflejo: false, pantalla: false, cajas: [], mano: null };
+    const deQuien = h("select", { "aria-label": "De quién", onchange: () => { const x = deQuien.value; x === A_MANO ? l.elige(A_MANO) : l.elige(+x.replace("t", ""), x[0] === "t"); } });
     const cual = h("select", { "aria-label": "Pokémon", onchange: () => pon(suyos().find(m => m.uid === cual.value)) });
     const cuerpo = h("div.caja", {}), numeros = h("div.numeros"), flojo = h("div.flojo"), chapas = h("div.chapas");
-    const equipo = () => P.datos().jugadores.find(j => j.id === l.u)?.estado?.equipo || [], suyos = () => [...equipo(), ...l.cajas], vale = m => !m.huevo && P.vivo(l.u, m);
+    const clave = () => l.t ? "t" + l.u : String(l.u), guardado = () => guardados(P.datos()).find(j => j.id === l.u)?.equipo;
+    // Los del torneo juegan como se guardaron, aunque hayan muerto después
+    const equipo = () => (l.t ? guardado() : P.datos().jugadores.find(j => j.id === l.u)?.estado?.equipo) || [], suyos = () => [...equipo(), ...l.cajas], vale = m => !m.huevo && (l.t || P.vivo(l.u, m));
     let firma = "";
-    const opciones = () => {
+    const opciones = ya => {
       const g = (t, x) => x.length > 0 && h("optgroup", { label: t }, x.map(m => h("option", { value: m.uid, selected: m.uid === l.m?.uid }, P.nombre(m)))), a = equipo().filter(vale), b = l.cajas.filter(vale), f = [...a, ...b].map(m => m.uid + P.nombre(m)).join();
-      if (f === firma) return;
+      if (f === firma && !ya) return;
       firma = f;
-      cual.replaceChildren(...[g("Equipo", a), g("En el PC", b), !a.length && !b.length && h("option", { value: "" }, "No tiene ninguno")].filter(Boolean));
+      cual.replaceChildren(...[g(l.t ? "Equipo del torneo" : "Equipo", a), g("En el PC", b), !a.length && !b.length && h("option", { value: "" }, "No tiene ninguno")].filter(Boolean));
     };
-    function elegirDe() {
+    l.elige = (u, t = false) => { l.u = u; l.t = t; deQuien.value = clave(); if (t) { reglas = "showdown"; pintaModo(); } elegirDe(); };        // los torneos se juegan en Showdown
+    function elegirDe(uid) {
       firma = ""; l.cajas = []; l.m = null;
       cual.hidden = l.u === A_MANO;
       if (l.u === A_MANO) return pon(l.mano ??= { especie: 0, forma: 0, nivel: lados[1 - turno]?.nivel ?? lados[1 - turno]?.m?.nivel ?? 50, naturaleza: 0, habilidad: 0, objeto: 0, movs: [0, 0, 0, 0], ivs: Array(6).fill(15), evs: Array(6).fill(0), genero: 2, amistad: 255 });
       const u = l.u, e = equipo().filter(vale);
-      opciones(); pon(e[turno && e.length > 1 && lados[0]?.u === u ? 1 : 0]);
-      P.cajas(u).then(c => { if (l.u !== u) return; l.cajas = c; opciones(); if (!l.m) pon(c.find(vale)); }, () => {});
+      pon(e.find(m => m.uid === uid) || e[turno && e.length > 1 && lados[0]?.u === u && lados[0].t === l.t ? 1 : 0]); opciones(true);
+      if (!l.t) P.cajas(u).then(c => { if (l.u !== u || l.t) return; l.cajas = c; opciones(); if (!l.m) pon(c.find(vale)); }, () => {});
     }
     /** Cambia de Pokémon: se rehacen sus campos y se quitan los apaños del anterior. */
     function pon(m) {
       Object.assign(l, { m: m || null, nivel: null, ps: null, estado: "", sube: [0, 0, 0, 0, 0, 0] });
       campos(); calcular();
+    }
+    /** El mismo Pokémon con otros datos, sin rehacer los campos: se queda lo que se haya escrito. */
+    function alDia(m) {
+      const igual = JSON.stringify(m) === JSON.stringify(l.m);
+      l.m = m;
+      if (igual) return;
+      const n = cuerpo.querySelector("input[type=number]");
+      if (l.nivel === null && n && n !== document.activeElement) n.value = m.nivel;
+      retrato();
     }
     const num = (t, value, min, max, pon) => h("label", {}, t, h("input", { type: "number", inputMode: "numeric", min, max, value, oninput: e => { pon(entre(e.target.value, min, max, null)); calcular(); } }));
     const cara = h("div.cara");
@@ -65,7 +79,7 @@ export function calculadora(P) {
           h("div.campos.subidas", {}, [1, 2, 4, 5, 3].map(i => h("label", {}, EST[i], h("select", { onchange: e => { l.sube[i] = +e.target.value; calcular(); } }, op(Array.from({ length: 13 }, (_, n) => [6 - n, n === 6 ? "Igual" : n < 6 ? `+${6 - n}` : `−${n - 6}`]), l.sube[i]))))),
           h("div.fila", {}, [["reflejo", "Reflejo"], ["pantalla", "Pantalla Luz"]].map(([k, t]) => h("label.marca-si", {}, h("input", { type: "checkbox", checked: l[k], onchange: e => { l[k] = e.target.checked; calcular(); } }), t)))))].filter(Boolean));
     }
-    const retrato = () => { const m = l.m; cara.replaceChildren(...(m.especie ? [P.sprite(m.especie, false, m.shiny), h("div", {}, h("b", {}, m.mote || T.especies[m.especie]), chapas)] : [])); };
+    const retrato = () => { const m = l.m; cara.replaceChildren(...(m.especie ? [P.sprite(m.especie, false, m.shiny), h("div", {}, h("b", {}, m.mote || T.especies[m.especie]), l.t && [" ", h("small", {}, "Como está en el torneo")], chapas)] : [])); };
     /** Con lo elegido, el Pokémon tal y como lo quiere calcula.js. */
     l.listo = r => {
       const m = l.m && { ...l.m, nivel: l.nivel ?? l.m.nivel };
@@ -80,11 +94,19 @@ export function calculadora(P) {
       return { ...m, est, ps, tipos, amistad: m.amistad ?? 70, estado: l.estado, sube: l.sube, peso: G.pesos[m.especie], reflejo: l.reflejo, pantalla: l.pantalla };
     };
     l.actualiza = () => {
-      const quienes = P.datos().jugadores.filter(j => j.estado), f = quienes.map(j => j.id + j.nombre).join();
-      if (deQuien.dataset.f !== f) { deQuien.dataset.f = f; deQuien.replaceChildren(...quienes.map(j => h("option", { value: j.id, selected: j.id === l.u }, j.nombre)), h("option", { value: A_MANO, selected: l.u === A_MANO }, "Ponerlo a mano")); }
+      const quienes = P.datos().jugadores.filter(j => j.estado), van = guardados(P.datos()), f = [...quienes, 0, ...van].map(j => j && j.id + j.nombre).join();
+      const acabo = l.t && !guardado(), era = l.m?.uid;
+      if (acabo) { l.t = false; if (!quienes.some(j => j.id === l.u)) l.u = null; }        // el torneo ya no está en marcha: queda su equipo de ahora
+      if (deQuien.dataset.f !== f) { deQuien.dataset.f = f; deQuien.replaceChildren(...quienes.map(j => h("option", { value: j.id, selected: !l.t && j.id === l.u }, j.nombre)),
+        ...van.length ? [h("optgroup", { label: "Como están en el torneo" }, van.map(j => h("option", { value: "t" + j.id, selected: l.t && j.id === l.u }, `${j.nombre}, en el torneo`)))] : [], h("option", { value: A_MANO, selected: l.u === A_MANO }, "Ponerlo a mano")); }
       if (l.u === null) {
         const yo = quienes.find(j => j.id === P.datos().yo && j.estado.equipo.length), l2 = quienes.filter(j => j !== yo && j.estado.equipo.length);
         l.u = (turno ? l2[0] || yo : yo || l2[0])?.id ?? A_MANO; deQuien.value = l.u; elegirDe();
+      } else if (acabo) { deQuien.value = clave(); elegirDe(era); }
+      else if (l.t) {
+        opciones();
+        const m = equipo().find(x => x.uid === l.m?.uid);
+        m ? alDia(m) : (pon(equipo().find(vale)), opciones(true));        // se ha vuelto a apuntar sin él
       } else if (l.u !== A_MANO) {
         opciones();
         const m = l.m && equipo().find(x => x.uid === l.m.uid);
@@ -112,7 +134,8 @@ export function calculadora(P) {
   }
   function calcular() {
     if (!lados[1]) return;
-    const r = manda(), [a, b] = lados.map(l => l.listo(r)), nom = i => lados[i].m?.especie ? lados[i].m.mote || T.especies[lados[i].m.especie] : "";
+    const r = manda(), [a, b] = lados.map(l => l.listo(r)), mote = i => lados[i].m?.especie ? lados[i].m.mote || T.especies[lados[i].m.especie] : "";
+    const nom = i => mote(i) + (mote(0) === mote(1) && lados[0].t !== lados[1].t ? lados[i].t ? " (en el torneo)" : " (ahora)" : "");
     [[a, b, 0], [b, a, 1]].forEach(([x, y, i]) => {
       salidas[i].hidden = !x || !y;
       if (!x || !y) return;
@@ -126,12 +149,14 @@ export function calculadora(P) {
   }
 
   const modo = h("div.fila.modo", { role: "group", "aria-label": "Con qué reglas" }), pintaModo = () => { modo.hidden = gen() === 4; modo.replaceChildren(...[["juego", "En el juego"], ["showdown", "En Showdown"]].map(([k, t]) => h("button", { "aria-pressed": String(k === reglas), onclick: () => { reglas = k; pintaModo(); calcular(); } }, t))); };
-  const nodo = h("div.caja.calcula", {}, h("p", {}, "Elige dos Pokémon, vuestros o puestos a mano, y verás cuánto se quitan con cada ataque."), modo,
+  const duelo = h("button", { onclick: () => { const d = P.datos(), x = rival(d); if (x) { lados[0].elige(d.yo, true); lados[1].elige(x.id, true); } } }), toca = h("div.fila", { hidden: true }, duelo);
+  const nodo = h("div.caja.calcula", {}, h("p", {}, "Elige dos Pokémon, vuestros o puestos a mano, y verás cuánto se quitan con cada ataque."), toca, modo,
     h("div.duelo", {}, lados.map(l => l.nodo)),
     h("section.panel.fila.entorno", { "aria-label": "Combate" }, h("label", {}, "Clima", h("select", { onchange: e => { clima = e.target.value; calcular(); } }, op(CLIMAS, ""))), h("label.marca-si", {}, h("input", { type: "checkbox", onchange: e => { critico = e.target.checked; calcular(); } }), "Golpe crítico"), antes),
     h("div.duelo", {}, salidas), avisa, listas);
   let pedidos = "";
   return { nodo, actualiza() {
+    const x = rival(P.datos()); toca.hidden = !x; if (x) duelo.textContent = `Tú contra ${x.nombre}, en el torneo`;
     pintaModo(); lados.forEach(l => l.actualiza());
     G || fetch("/generaciones.json").then(r => r.json()).then(g => { G = g; calcular(); }, () => {});
     const js = P.datos().jugadores.filter(j => j.rom && j.estado).map(j => j.id);

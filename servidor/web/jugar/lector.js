@@ -101,7 +101,7 @@ export function pokemon(b, curva) {
     amistad: c[A + 0xC], belleza: c[A + 0x17], habilidad: c[A + 0xD], naturaleza: pid % 25, movs: [0, 2, 4, 6].map(i => u16(w, B + i)).filter(m => m),
     ivs: seis.map(i => iv >>> 5 * i & 31), evs: seis.map(i => c[A + 0x10 + i]),
     shiny: (ot >>> 16 ^ ot & 0xFFFF ^ pid >>> 16 ^ pid & 0xFFFF) < 8, huevo: !!(iv >>> 30 & 1),
-    genero: c[B + 0x18] >> 1 & 3, forma: c[B + 0x18] >> 3, lugar: u16(w, B + 0x1E), nivel_captura: c[D + 0x1C] & 127 };
+    genero: c[B + 0x18] >> 1 & 3, forma: c[B + 0x18] >> 3, lugar: u16(w, B + 0x1E), origen: u16(w, B + 0x1C), nivel_captura: c[D + 0x1C] & 127 };
   if (b.length >= 0xEC) {
     const p = vista(fl & 1 ? b.slice(0x88, 0xEC) : cifrar(b.subarray(0x88, 0xEC), pid));
     r.estado = u32(p, 0); r.nivel = p.getUint8(4); r.ps = u16(p, 6); r.ps_max = u16(p, 8);
@@ -160,6 +160,13 @@ export class Partida {
   }
 
   mapa() { return u32(vista(this.leer(this.b[5], 4)), 0); }
+
+  /** Una de las marcas con las que el juego recuerda lo que ya ha pasado. Con `x` la cambia. */
+  marca(id, x) {
+    const d = this.leer(this.b[4] + MARCAS + (id >> 3), 1), b = 1 << (id & 7);
+    if (x !== undefined) d[0] = x ? d[0] | b : d[0] & ~b;
+    return !!(d[0] & b);
+  }
 
   bolas() {
     const v = vista(this.leer(this.b[3] + 432 * 4, 24 * 4));
@@ -227,6 +234,7 @@ export class Partida {
   }
 }
 
+const MARCAS = 0x2E0, EVENTO = 0xA4, ERRANTE = 0x100;        // dónde empiezan las marcas, la que enciende el juego en los combates con un Pokémon fijo del mapa, y los legendarios que van de ruta en ruta
 const FUERA = 20;                                     // lecturas seguidas sin combate (un segundo) para dar uno por acabado
 
 /** Convierte lecturas sucesivas en sucesos: encuentro, captura, muerte, Pokémon activo, medalla y vuelta atrás. */
@@ -270,7 +278,7 @@ export class Vigilante {
       if (visto === this.previo && visto !== this.rival) {
         this.rival = visto; this.usados = new Set();
         this.pendiente = c.clase & 1 ? null : [r.uid, mapa];
-        sucesos.push({ tipo: "encuentro", mapa, mon: r, bolas: p.bolas(), clase: c.clase });
+        sucesos.push({ tipo: "encuentro", mapa, mon: r, bolas: p.bolas(), clase: c.clase, evento: p.marca(EVENTO) || !!(c.clase & ERRANTE) });
       }
       this.previo = visto;
       if (this.rival === visto && !(c.clase & 0x2684)) {        // ni enlace, ni Frente Batalla, ni demostraciones

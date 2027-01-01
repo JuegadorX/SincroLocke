@@ -14,7 +14,7 @@ from . import aprende as saber, torneo as cuadro, tratos, validar as v
 from .db import Base
 from .fuerza import estadisticas, sot, vivos
 from .pantallas import ESPERA_JUGADOR, ESPERA_MIRON, MAX_IMAGEN, Pantallas
-from .reglas import anotar, aplicar, era_repetido, recordar
+from .reglas import ARBOL, anotar, aplicar, era_repetido, recordar
 from .seguridad import Limite, cifrar_clave, comprobar_clave, huella, token_nuevo
 
 log = logging.getLogger("sincrolocke")
@@ -533,6 +533,9 @@ def crear_app(carpeta, hosts=()):
                 "SELECT id,de,a,doy,pido,estado,momento FROM intercambios WHERE locke=? AND estado<>'cancelado' ORDER BY estado='hecho', id DESC LIMIT 60", l["id"])],
             encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado,repetido FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
             saltados=db.todo("SELECT usuario,lugar,especie,repetido FROM encuentros WHERE locke=? AND anulado=2 ORDER BY id", l["id"]),
+            eventos=db.todo("SELECT usuario,lugar,uid,especie,nivel,shiny,capturado FROM encuentros WHERE locke=? AND anulado=3 ORDER BY id", l["id"]),
+            huevos=db.todo("SELECT usuario,uid,especie,shiny,lugar,origen FROM huevos WHERE locke=? ORDER BY rowid", l["id"]),
+            devolver=[f["usuario"] for f in db.todo("SELECT usuario FROM jugadores WHERE locke=? AND devolver IS NOT NULL", l["id"])],
             muertes=db.todo("SELECT id,usuario,uid,especie,mote,nivel,lugar,rival,momento FROM muertes WHERE locke=? AND anulado=0 ORDER BY id", l["id"])))
 
     async def cajas(req):
@@ -603,6 +606,19 @@ def crear_app(carpeta, hosts=()):
             c.execute(f"UPDATE {tabla} SET anulado=1 WHERE id=?", (d["id"],))
             anotar(c, l["id"], f["usuario"], "anulado", dict(que=d["tipo"], especie=f["especie"], lugar=f["lugar"], por=a["nombre"], motivo=d["motivo"]), nuevos)
         avisar(l["id"], nuevos)
+        return JSONResponse({})
+
+    async def devolver(req):
+        """El administrador le devuelve a alguien el Pokémon de evento de la Ruta 36, para que vuelva a intentarlo. Lo hace su app cuando anda; entonces queda escrito."""
+        a = quien(req, admin=True)
+        l = el_locke(req, a)
+        d = v.dic(await cuerpo(req, 4096), dict(usuario=v.rango(1, 2**53), dar=v.booleano))
+        with db.tx() as c:
+            if d["dar"] and c.execute("SELECT 1 FROM encuentros WHERE locke=? AND usuario=? AND lugar=? AND anulado=3 AND capturado=1", (l["id"], d["usuario"], ARBOL)).fetchone():
+                raise HTTPException(409, "Ya lo ha capturado.")
+            if not c.execute("UPDATE jugadores SET devolver=? WHERE locke=? AND usuario=? AND estado IS NOT NULL", (a["nombre"] if d["dar"] else None, l["id"], d["usuario"])).rowcount:
+                raise HTTPException(404, "Aún no ha empezado su partida.")
+        avisar(l["id"], [])
         return JSONResponse({})
 
     async def repetido(req):
@@ -865,7 +881,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/aprende", aprende, methods=["POST"]), Route(L + "/aprende/{usuario:int}", aprende), Route(L + "/aprende/{usuario:int}/{uid}", aprende),
         Route(L + "/torneo", torneo, methods=["POST"]), Route(L + "/torneo/{torneo:int}", torneo, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/avisos/{usuario:int}", ver_avisos), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/avisos/{usuario:int}", ver_avisos), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/evento", devolver, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente/pase", pase, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),

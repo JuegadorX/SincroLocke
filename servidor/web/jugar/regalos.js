@@ -1,4 +1,5 @@
-// Lo único que la app escribe en la memoria del juego: el Repartir Experiencia y una MT de Destello, para todos, y Carameloraros por cada medalla.
+// Lo único que la app escribe en la memoria del juego: el Repartir Experiencia y una MT de Destello, para todos, Carameloraros por cada medalla
+// y, si el administrador se lo devuelve a alguien, la marca que esconde al Pokémon de evento de la Ruta 36.
 // Ni la ROM ni la partida guardada se tocan: entran en la partida cuando el jugador guarda, como cualquier otro objeto.
 // Si al randomizar ninguna MT enseña Destello, se presta una que el jugador no tenga: lo enseña hasta que se gasta y luego vuelve a su ataque.
 export const CARAMELO = 50, REPARTIR = 216, MT1 = 328, DESTELLO = 148;
@@ -9,6 +10,10 @@ const PRESTABLES = [90, 87, 58, 82, 83, 32, 42, 43, 27, 21, 10, 6, 44, 17];     
 const hueco = (p, i) => p.b[3] + 4 * i, cual = (p, i) => p.v.getUint16(hueco(p, i), true), bolsillo = id => id >= MT1 && id < MT1 + CUANTAS ? MTS : id >= 17 && id <= 54 ? MEDICINAS : OBJETOS;
 const pon = (p, i, id, n) => { p.v.setUint16(hueco(p, i), id, true); p.v.setUint16(hueco(p, i) + 2, n, true); };
 const busca = (p, [a, n], ids) => { for (let i = a; i < a + n; i++) if (ids.includes(cual(p, i))) return i; return -1; };
+
+const ARBOL = 0x1C2, RUTA36 = 40;
+/** Vuelve a poner en su sitio al Pokémon de evento de la Ruta 36. Estando allí no: el juego solo coloca a cada uno al entrar en la ruta. Dice si ya estaba, o null si hay que esperar. */
+export const devolver = (p, mapa) => { if (mapa === RUTA36) return null; const estaba = !p.marca(ARBOL); if (!estaba) p.marca(ARBOL, 0); return estaba; };
 
 /** Cuántos hay en la mochila. */
 export const cuantos = (p, id) => { const i = busca(p, bolsillo(id), [id]); return i < 0 ? 0 : p.v.getUint16(hueco(p, i) + 2, true); };

@@ -82,7 +82,7 @@ def pokemon(b, curvas=None):
         especie=especie, mote=texto(N[:22]), objeto=objeto, exp=exp, amistad=A[0xC], belleza=A[0x17], habilidad=A[0xD], naturaleza=pid % 25,
         movs=[m for m in struct.unpack_from("<4H", B) if m], ivs=[iv >> 5 * i & 31 for i in range(6)], evs=list(A[0x10:0x16]),
         shiny=((ot >> 16) ^ (ot & 0xFFFF) ^ (pid >> 16) ^ (pid & 0xFFFF)) < 8, huevo=bool(iv >> 30 & 1),
-        genero=B[0x18] >> 1 & 3, forma=B[0x18] >> 3, lugar=struct.unpack_from("<H", B, 0x1E)[0], nivel_captura=D[0x1C] & 127)
+        genero=B[0x18] >> 1 & 3, forma=B[0x18] >> 3, lugar=struct.unpack_from("<H", B, 0x1E)[0], origen=struct.unpack_from("<H", B, 0x1C)[0], nivel_captura=D[0x1C] & 127)
     if len(b) >= 0xEC:
         p = b[0x88:0xEC] if fl & 1 else cifrar(b[0x88:0xEC], pid)
         r["estado"], r["nivel"] = struct.unpack_from("<IB", p)
@@ -162,6 +162,9 @@ class Partida:
 
     def mapa(self):
         return struct.unpack("<I", self.leer(self.b[5], 4))[0]
+
+    def marca(self, i):
+        return bool(self.leer(self.b[4] + 0x2E0 + (i >> 3), 1)[0] >> (i & 7) & 1)
 
     def bolas(self):
         d = self.leer(self.b[3] + 432 * 4, 24 * 4)              # bolsillo de Poké Balls
@@ -262,7 +265,7 @@ class Vigilante:
             if visto == self.previo and visto != self.rival:
                 self.rival, self.usados = visto, set()
                 self.pendiente = (r["uid"], mapa) if not c["clase"] & 1 else None
-                sucesos.append(dict(tipo="encuentro", mapa=mapa, mon=r, bolas=p.bolas(), clase=c["clase"]))
+                sucesos.append(dict(tipo="encuentro", mapa=mapa, mon=r, bolas=p.bolas(), clase=c["clase"], evento=p.marca(0xA4) or bool(c["clase"] & 0x100)))
             self.previo = visto
             if self.rival == visto and not c["clase"] & 0x2684:  # ni enlace, ni Frente Batalla, ni demostraciones
                 for m in c["mio"]:

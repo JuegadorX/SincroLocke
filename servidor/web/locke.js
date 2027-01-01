@@ -316,18 +316,61 @@ function verSaltos(j, l, s) {
     h("button", { onclick: () => ficha.close() }, "Cerrar")));
   ficha.showModal();
 }
+/** El administrador le devuelve a alguien el Pokémon de evento de la Ruta 36. */
+const ARBOL = 184;
+function devolverEvento() {
+  const lista = h("div.caja"), err = h("p.error", { role: "alert" });
+  const pinta = () => lista.replaceChildren(...datos.jugadores.filter(j => j.estado).map(j => {
+    const pedido = datos.devolver.includes(j.id), ya = datos.eventos.some(e => e.usuario === j.id && e.lugar === ARBOL && e.capturado);
+    return h("div.fila.devolver", {}, chapa(j), h("span.suave", {}, ya ? "Ya lo ha capturado" : pedido ? "Le llegará al andar" : ""), !ya && h("button.liso", { onclick: async ev => {
+      err.textContent = ""; ev.target.disabled = true;
+      try { await api(`/lockes/${id}/evento`, { usuario: j.id, dar: !pedido }); await refrescarYa(); } catch (e) { err.textContent = e.message; }
+      pinta();
+    } }, pedido ? "Cancelar" : "Devolver"));
+  }));
+  pinta();
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `Devolver el evento de la ${lugar(ARBOL)}`),
+    h("p", {}, "Si lo derrotó o huyó, podrá volver a intentarlo. Le llega al dar unos pasos en el juego fuera de esa ruta, y queda escrito en el historial que se lo has devuelto tú."),
+    lista, err, h("button", { onclick: () => ficha.close() }, "Cerrar")));
+  ficha.showModal();
+}
 function rutas() {
-  const orden = [...new Set(datos.encuentros.map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
+  const orden = [...new Set([...datos.encuentros, ...datos.eventos].map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
+  const nada = () => h("td", {}, h("span.nada", { "aria-label": "Sin encuentro" }, "—"));
+  const evento = (l, j) => {
+    const suyos = datos.eventos.filter(x => x.lugar === l && x.usuario === j.id), si = suyos.filter(x => x.capturado), ver = si.length ? si : suyos.slice(-1);
+    return ver.length ? h("td", {}, ver.map(e => {
+      const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", "No capturado"];
+      return h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny), h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t)));
+    })) : nada();
+  };
   if (!orden.length) return h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno.");
   return h("div.caja", {}, h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Ruta"), datos.jugadores.map(j => h("th", {}, chapa(j))))),
-    h("tbody", {}, orden.map(l => h("tr", {}, h("th", { scope: "row" }, lugar(l)), datos.jugadores.map(j => {
+    h("tbody", {}, orden.flatMap(l => [datos.encuentros.some(e => e.lugar === l) && h("tr", {}, h("th", { scope: "row" }, lugar(l)), datos.jugadores.map(j => {
       const e = datos.encuentros.find(x => x.lugar === l && x.usuario === j.id);
-      if (!e) return h("td", {}, h("span.nada", { "aria-label": "Sin encuentro" }, "—"));
+      if (!e) return nada();
       const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", e.repetido ? "Repetido, puede pasar" : "No capturado"];
       const s = datos.saltados.filter(x => x.lugar === l && x.usuario === j.id).map(x => x.especie);
       return h("td", {}, h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny),
         h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t), s.length > 0 && (s.length === 1 ? h("small", {}, `Saltó a ${especie(s[0])}, repetido`) : h("button.saltos", { title: "Ver cuáles", onclick: () => verSaltos(j, l, s) }, `Saltó ${s.length} repetidos`))), anular("encuentro", e.id)));
-    })))))), h("p.suave", {}, "Cuenta el primero de cada ruta. Si ya tenías uno de su línea evolutiva, puedes pasar y cuenta el siguiente."));
+    })), datos.eventos.some(e => e.lugar === l) && h("tr", {}, h("th", { scope: "row" }, lugar(l), h("small.de-evento", {}, "Evento")), datos.jugadores.map(j => evento(l, j)))]).filter(Boolean)))),
+    h("p.suave", {}, "Cuenta el primero de cada ruta. Si ya tenías uno de su línea evolutiva, puedes pasar y cuenta el siguiente. Los de evento, como los legendarios o el árbol de la Ruta 36, son legales y van aparte."),
+    admin && h("div.fila", {}, h("button", { onclick: devolverEvento }, `Devolver el evento de la ${lugar(ARBOL)}`)));
+}
+
+/** Quién da cada huevo, con los números del juego, en el orden en que salen. */
+const ORIGEN = new Map([[2013, "Sr. Pokémon"], [2014, "Primo"], [2000, "Guardería"]]);
+function huevos() {
+  if (!datos.huevos.length) return h("p.panel.vacia", {}, "Aquí saldrá lo que le toque a cada uno al abrir un huevo.");
+  const de = x => ORIGEN.has(x.origen) ? x.origen : x.origen === null ? null : 0, filas = [...ORIGEN, [0, "Otros"], [null, "Por saber"]].filter(([o]) => datos.huevos.some(x => de(x) === o));
+  return h("div.caja", {}, h("div.tabla", {}, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Huevo de"), datos.jugadores.map(j => h("th", {}, chapa(j))))),
+    h("tbody", {}, filas.map(([o, t]) => h("tr", {}, h("th", { scope: "row" }, t), datos.jugadores.map(j => {
+      const suyos = datos.huevos.filter(x => x.usuario === j.id && de(x) === o);
+      return h("td", {}, suyos.length ? suyos.map(x => {
+        const f = datos.muertes.some(m => m.uid === x.uid);           // puede haber muerto con otro, si lo intercambió
+        return h("div.enc", {}, sprite(x.especie, f, x.shiny), h("span", {}, h("b", {}, especie(x.especie)), f ? h("small.caido", {}, "Muerto") : h("small", {}, lugar(x.lugar))));
+      }) : h("span.nada", { "aria-label": "Ninguno" }, "—"));
+    })))))), h("p.suave", {}, "Debajo de cada uno, dónde se abrió. Los huevos sin abrir no salen." + (filas.at(-1)[0] === null ? " De los que están «Por saber», se verá quién dio el huevo cuando su dueño vuelva a jugar." : "")));
 }
 
 const cajasVistas = new Map();
@@ -359,7 +402,10 @@ const FRASE = {
   empieza: d => `empieza su partida como ${d.nombre}`,
   encuentro: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}${d.tenia ? `. Está repetido (ya tenía a ${especie(d.tenia)}), así que puede pasar al siguiente` : ""}`,
   repetido: d => `se ha saltado a ${especie(d.especie)} en ${lugar(d.lugar)} porque ya tenía a ${especie(d.tenia)}` + (d.cual ? ` y ha capturado al siguiente, ${especie(d.cual)}. Es válido: lo confirma ${d.por}` : ". Cuenta el siguiente"),
-  captura: d => `captura a ${especie(d.especie)} en ${lugar(d.lugar)}`,
+  evento: d => `se encuentra con ${especie(d.especie)} de nivel ${d.nivel}${d.shiny ? " variocolor" : ""} en ${lugar(d.lugar)}. Es un Pokémon de evento: es legal y no cuenta como el de la ruta`,
+  devuelto: d => d.estaba ? `aún tiene en su sitio el Pokémon de evento de ${lugar(d.lugar)}, así que no hacía falta que ${d.por} se lo devolviera` : `puede volver a intentar capturar el Pokémon de evento de ${lugar(d.lugar)}. Se lo devuelve ${d.por}`,
+  captura: d => `captura a ${especie(d.especie)} en ${lugar(d.lugar)}${d.evento ? ". Es de evento, así que va aparte" : ""}`,
+  huevo: d => `abre un huevo en ${lugar(d.lugar)} y sale ${especie(d.especie)}${d.shiny ? " variocolor" : ""}`,
   regalo: d => `recibe ${d.objeto === 50 ? `${d.cuantos} Carameloraros por sus medallas` : d.objeto === 216 ? "el Repartir Exp" : `la MT${String(d.objeto - 327).padStart(2, "0")} con Destello`}`,
   muerte: d => `pierde a ${d.mote || especie(d.especie)} (${especie(d.especie)}, nivel ${d.nivel}) en ${lugar(d.lugar)}${d.rival ? ` contra ${especie(d.rival)}` : ""}`,
   reinicio: d => `ha reiniciado el juego y ha perdido ${d.de - d.a} segundos`,
@@ -417,7 +463,7 @@ async function verAvisos(j) {
   ficha.showModal(); await poner();
 }
 const dia = t => new Date(t * 1000).toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" }).replace(/^./, c => c.toUpperCase()), hora = t => new Date(t * 1000).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const SIGNO = { torneo: "⚔\uFE0E", torneo_abre: "⚔\uFE0E", torneo_plazo: "⚔\uFE0E", torneo_apunta: "⚔\uFE0E", torneo_sale: "✕", descartado: "✕", torneo_gana: "★", torneo_cancelado: "✕", empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
+const SIGNO = { devuelto: "↺", torneo: "⚔\uFE0E", torneo_abre: "⚔\uFE0E", torneo_plazo: "⚔\uFE0E", torneo_apunta: "⚔\uFE0E", torneo_sale: "✕", descartado: "✕", torneo_gana: "★", torneo_cancelado: "✕", empieza: "▶", medalla: "★", intercambio: "⇄", anulado: "✕", revisado: "✓", reinicio: "↺" };
 const senal = x => x.datos.especie && x.tipo !== "anulado" ? sprite(x.datos.especie, x.tipo === "muerte" || x.tipo === "aviso_muerto_usado", x.datos.shiny)
   : h("span.signo" + (x.tipo === "medalla" || x.tipo === "torneo_gana" ? ".oro" : x.tipo.startsWith("aviso_") ? ".mal" : ""), { "aria-hidden": "true" }, SIGNO[x.tipo] || "!");
 const historial = () => datos.historial.length ? h("div.panel", {}, h("ul.sucesos", {}, datos.historial.map((x, i, l) => h("li" + (i && dia(l[i - 1].momento) === dia(x.momento) ? "" : ".dia"), { "data-dia": dia(x.momento) }, senal(x),
@@ -428,7 +474,7 @@ const torneos = () => pestanaTorneos({ h, api, id, admin, ficha, color, fecha: s
   showdown: (j, equipo) => verShowdown({ ...j, gen: datos.jugadores.find(x => x.id === j.id)?.gen ?? null }, equipo).catch(x => alert(x.message)) }, datos);
 let calc = null;
 const danos = () => { calc ??= calculadora({ h, T, sprite, datos: () => datos, saber, vivo: (u, m) => !muerto(u, m.uid), nombre: unMon, cajas: async u => (await api(`/lockes/${id}/cajas/${u}`)).flatMap(x => x.mons) }); calc.actualiza(); return calc.nodo; };
-const PESTANAS = { rutas: ["Rutas", rutas], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], calculadora: ["Calculadora", danos], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
+const PESTANAS = { rutas: ["Rutas", rutas], huevos: ["Huevos", huevos], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], calculadora: ["Calculadora", danos], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
 
 // --- chat ---
 const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Mensaje o @alguien", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" }), sugiere = h("div.sugiere", { role: "listbox", "aria-label": "Mencionar a", hidden: true });

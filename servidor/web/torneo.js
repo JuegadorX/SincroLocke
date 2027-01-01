@@ -14,6 +14,14 @@ export function trofeos(h, torneos, u, fecha) {
 /** Si puedo apuntarme y no lo he hecho, y mis combates en marcha en los que aún tengo que decir algo. */
 export const pendientes = d => d.torneos.filter(t => t.inscripcion && !t.jugadores.some(j => j.id === d.yo) && d.jugadores.some(j => j.id === d.yo && j.sot !== null)).length + d.torneos.filter(t => t.estado === "abierto").flatMap(t => t.combates).filter(c => c.a && c.b && !c.ganador && [c.a, c.b].includes(d.yo) && (!(c.a === d.yo ? c.dice_a : c.dice_b) || (c.dice_a && c.dice_b))).length;
 
+/** Los equipos guardados del torneo en marcha: [{ id, nombre, equipo }]. Durante la inscripción el servidor solo da el propio. */
+export const guardados = d => (d.torneos.find(t => t.estado === "abierto")?.jugadores || []).filter(j => j.equipo?.length);
+/** Contra quién me toca en el torneo en marcha, si ya se sabe y no se ha decidido. */
+export function rival(d) {
+  const c = d.torneos.find(t => t.estado === "abierto")?.combates.find(c => c.a && c.b && !c.ganador && [c.a, c.b].includes(d.yo));
+  return c ? guardados(d).find(j => j.id === (c.a === d.yo ? c.b : c.a)) : undefined;
+}
+
 /** `P`: { h, api, id, admin, ficha, chapa, color, fecha, limite, sprite, nombre, showdown(jugador, equipo), refrescar } */
 export function pestanaTorneos(P, datos) {
   const { h, admin, ficha } = P, abierto = datos.torneos.find(t => t.estado === "abierto"), acabados = datos.torneos.filter(t => t.estado === "acabado");
