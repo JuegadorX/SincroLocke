@@ -308,6 +308,14 @@ async function proponer() {
   if (!ficha.open) ficha.showModal();
 }
 
+/** Los repetidos que ha dejado pasar en una ruta, juntos por especie: en la tabla solo cabe cuántos. */
+function verSaltos(j, l, s) {
+  const veces = new Map(); for (const x of s) veces.set(x, (veces.get(x) || 0) + 1);
+  ficha.replaceChildren(h("div.ficha", {}, h("h2", {}, `${j.nombre} en ${lugar(l)}`), h("p", {}, `Ha dejado pasar ${s.length} porque ya tenía alguno de su línea evolutiva. Es válido.`),
+    h("div.van", {}, [...veces].sort((a, b) => b[1] - a[1]).map(([x, n]) => h("span.va", {}, sprite(x), h("b", { title: especie(x) }, especie(x)), h("small.num", {}, n === 1 ? "1 vez" : `${n} veces`)))),
+    h("button", { onclick: () => ficha.close() }, "Cerrar")));
+  ficha.showModal();
+}
 function rutas() {
   const orden = [...new Set(datos.encuentros.map(e => e.lugar))].sort((a, b) => lugar(a).localeCompare(lugar(b), "es", { numeric: true }));
   if (!orden.length) return h("p.panel.vacia", {}, "Aquí saldrá el primer Pokémon de cada ruta en cuanto alguien se cruce con uno.");
@@ -316,9 +324,9 @@ function rutas() {
       const e = datos.encuentros.find(x => x.lugar === l && x.usuario === j.id);
       if (!e) return h("td", {}, h("span.nada", { "aria-label": "Sin encuentro" }, "—"));
       const f = muerto(j.id, e.uid), [cl, t] = f ? ["caido", "Muerto"] : e.capturado ? ["vivo", "Capturado"] : ["", e.repetido ? "Repetido, puede pasar" : "No capturado"];
-      const s = datos.saltados.filter(x => x.lugar === l && x.usuario === j.id).map(x => especie(x.especie));
+      const s = datos.saltados.filter(x => x.lugar === l && x.usuario === j.id).map(x => x.especie);
       return h("td", {}, h("div.enc" + (e.capturado ? "" : ".huido"), {}, sprite(e.especie, !!f, e.shiny),
-        h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t), s.length > 0 && h("small", {}, `Saltó a ${s.join(" y a ")}, repetido`)), anular("encuentro", e.id)));
+        h("span", {}, h("span", {}, h("b", {}, especie(e.especie)), h("small.num", {}, ` Nv. ${e.nivel}`)), h("small" + (cl && "." + cl), {}, t), s.length > 0 && (s.length === 1 ? h("small", {}, `Saltó a ${especie(s[0])}, repetido`) : h("button.saltos", { title: "Ver cuáles", onclick: () => verSaltos(j, l, s) }, `Saltó ${s.length} repetidos`))), anular("encuentro", e.id)));
     })))))), h("p.suave", {}, "Cuenta el primero de cada ruta. Si ya tenías uno de su línea evolutiva, puedes pasar y cuenta el siguiente."));
 }
 
