@@ -405,3 +405,26 @@ console.log(JSON.stringify([ve([], []), ve([3, 1], []), ve([4, 3, 2, 1], [3]), v
 """, "../columnas.js")
     # los que entran después van al final y se ven, y nunca se queda la tabla sin nadie
     assert r == [["1234", "1234"], ["3124", "3124"], ["4321", "421"], ["2134", "234"], ["1234", "1234"], ["", ""]]
+
+
+def test_los_tableros_del_casino_se_resuelven_sin_arriesgar():
+    r = node("""
+const { Casino, busca, reparte, tandas } = await import(process.argv[1]);
+const casillas = s => [...s].map(Number), cuenta = t => [1, 2, 3, 4].map(x => t.filter(y => y === x).length).join();
+// una partida de mentira: 4 MB con el tablero en `A`
+const A = 250003, ram = new Uint8Array(4 << 20), p = { r: ram, v: new DataView(ram.buffer), p: new Int32Array(ram.buffer), mapa: () => p.m, m: 536 };
+const pon = t => { const b = A * 4, v = x => x === 4 ? 0 : x; ram.fill(0, b, b + 380); t.forEach((x, k) => { p.p[A + 3 * k] = x; }); for (let i = 0; i < 5; i++) for (let k = 0; k < 5; k++) { ram[b + 300 + i] += v(t[k * 5 + i]); ram[b + 305 + i] += v(t[i * 5 + k]); ram[b + 310 + i] += t[k * 5 + i] === 4; ram[b + 315 + i] += t[i * 5 + k] === 4; } p.v.setUint16(b + 326, t.reduce((m, x) => m * (v(x) || 1), 1), true); };
+const hay = () => { const l = busca(p); return l.length === 1 && l[0].a === A ? l[0].t : null; };
+const malo = casillas("2414141432143411411224141"), malo8 = casillas("2414132413414324413144132"), facil = casillas("1121344114411111121144112"), c = new Casino(), sal = {};
+sal.azar = [tandas(malo), tandas(malo8), tandas(facil)];
+pon(malo); c.mirar(p); sal.yaEstaba = hay().join("") === malo.join("");                       // al abrir la partida, las pistas pueden estar a la vista
+pon(malo8); sal.cambia = c.mirar(p); const t = hay(); sal.igualesCartas = cuenta(t) === cuenta(malo8); sal.seguro = tandas(t) > 0;
+p.p[A + 1] = 4; c.mirar(p); p.p[A + 1] = 0; c.mirar(p); sal.marcas = hay().join("") === t.join("");       // poner y quitar marcas no lo cambia
+pon(facil); sal.yaValia = c.mirar(p);
+p.m = 40; pon(malo); sal.fuera = c.mirar(p); p.m = 536; c.mirar(p); sal.alVolver = hay().join("") === malo.join("");
+sal.todos = [[6, 3, 1], [7, 0, 4], [8, 6, 1], [10, 2, 4], [10, 9, 0], [10, 0, 6], [13, 1, 6], [13, 9, 1], [10, 0, 7], [10, 7, 3]].map(([v, d, x]) => { const b = reparte([...Array(v).fill(4), ...Array(d).fill(2), ...Array(x).fill(3), ...Array(25 - v - d - x).fill(1)]); return !!b && tandas(b) > 0; });
+console.log(JSON.stringify(sal));
+""", "casino.js")
+    assert r.pop("azar") == [0, 0, 1]
+    assert r.pop("todos") == [True] * 10
+    assert r == dict(yaEstaba=True, cambia=True, igualesCartas=True, seguro=True, marcas=True, yaValia=False, fuera=False, alVolver=True)

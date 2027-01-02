@@ -55,6 +55,10 @@ Si alguien derrota al de la Ruta 36 o huye, el administrador puede devolvérselo
 
 La pestaña **Huevos** enseña lo que le ha salido a cada uno, con una fila por quien da el huevo (el Sr. Pokémon, Primo o la guardería). La app sabe que un Pokémon salió de un huevo porque el juego le pone nivel de captura 0, así que también salen los que se abrieron antes de que existiera la pestaña; de esos se apunta la especie que fueran entonces, aunque ya hubieran evolucionado. Lo apuntado se queda aunque el Pokémon evolucione, se intercambie o se libere. De los huevos sin abrir no se dice nada.
 
+### Casino sin azar
+
+Cada tablero nuevo de Giravoltorb se comprueba antes de que salgan las pistas. Si obliga a arriesgar, la app recoloca sus mismas cartas hasta que se pueda acabar girando solo cartas seguras (`servidor/web/jugar/casino.js`). El nivel y las fichas que da no cambian, y es igual para todos. Se hace en la memoria del emulador: ni la ROM ni la partida guardada se tocan.
+
 ### Carameloraros por medalla
 
 Cada medalla da **10 Carameloraros**. El servidor cuenta las medallas que lleva el jugador y los que ya ha recibido, y la app le pone los que falten al dar un paso, así que las medallas de antes también cuentan. Si vuelve a un punto anterior de la partida, los recibe de nuevo. La cantidad es `CARAMELOS` en `servidor/reglas.py`. El nivel máximo de cada gimnasio sigue valiendo igual.

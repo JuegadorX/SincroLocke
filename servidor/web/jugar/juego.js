@@ -1,6 +1,7 @@
 // Una partida en marcha: emulador, pantallas, sonido, guardado y vigilancia.
 import { borrar, cargarRom, leer, poner } from "./almacen.js";
 import { ajustes } from "./botones.js";
+import { Casino } from "./casino.js";
 import { Controles } from "./controles.js";
 import { Emision } from "./emision.js";
 import { Envio } from "./envio.js";
@@ -364,8 +365,10 @@ export class Juego {
         this.partida = new Partida(ram, this.curva);
         this.partida.cada = 5;                        // un cuarto de segundo
         this.vigilante = new Vigilante(this.partida, this.memoria);
+        this.casino = new Casino();
         this.sitio = null; this.memoria = undefined; this.envio.seguido = false; this.tCajas = -Infinity;
       }
+      if (this.n % 15 === 0) this.casino.mirar(this.partida);      // el tablero nace mucho antes de que se vean las pistas
       const [estado, sucesos] = this.vigilante.mirar();
       if (!estado) return;
       this.tiempo = estado.tiempo;

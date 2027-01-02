@@ -1,4 +1,4 @@
-// Lo único que la app escribe en la memoria del juego: el Repartir Experiencia y una MT de Destello, para todos, Carameloraros por cada medalla
+// Lo que la app escribe en la memoria del juego, además de los tableros del casino (casino.js): el Repartir Experiencia y una MT de Destello, para todos, Carameloraros por cada medalla
 // y, si el administrador se lo devuelve a alguien, la marca que esconde al Pokémon de evento de la Ruta 36.
 // Ni la ROM ni la partida guardada se tocan: entran en la partida cuando el jugador guarda, como cualquier otro objeto.
 // Si al randomizar ninguna MT enseña Destello, se presta una que el jugador no tenga: lo enseña hasta que se gasta y luego vuelve a su ataque.
