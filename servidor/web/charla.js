@@ -15,9 +15,15 @@ export function charla({ h, manda, admin = false, alLeer = () => {}, alMencion =
     const t = escribe.value.trim(), b = ev.target.lastChild;
     if (!t || b.disabled) return;
     b.disabled = true;
-    if (await prueba({ texto: t })) { escribe.value = ""; lista.scrollTop = lista.scrollHeight; }
+    if (await prueba({ texto: t })) { escribe.value = ""; alFinal(); }
     b.disabled = false;
   } }, escribe, h("button.principal", { type: "submit" }, "Enviar")), sugiere, error);
+
+  /** Se abre por el último mensaje y se queda ahí, salvo que se suba a leer los de antes. Al pintarlo aún puede no estar en la página: se coloca en cuanto ocupa sitio, y cada vez que cambia de tamaño. */
+  let abajo = true;
+  const alFinal = () => { abajo = true; lista.scrollTop = lista.scrollHeight; };
+  lista.addEventListener("scroll", () => { if (lista.clientHeight) abajo = lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40; });
+  new ResizeObserver(() => { if (abajo && lista.clientHeight) alFinal(); }).observe(lista);
 
   const gente = () => [...new Set([...datos.jugadores, ...datos.mensajes.map(m => ({ id: m.usuario, nombre: m.nombre }))].filter(j => j.id !== datos.yo).map(j => j.nombre))];
   const miNombre = () => (datos.jugadores.find(j => j.id === datos.yo) || datos.mensajes.find(m => m.usuario === datos.yo))?.nombre;
@@ -53,14 +59,13 @@ export function charla({ h, manda, admin = false, alLeer = () => {}, alMencion =
     const clave = datos.mensajes.map(m => m.id).join();
     alLeer(datos.mensajes.at(-1)?.id || 0);
     if (clave === puestos) return;                     // sin tocar nada si no hay novedades: no se pierde por dónde ibas leyendo
-    const abajo = puestos === null || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
     const ya = Number(puestos?.split(",").at(-1)), yo = miNombre(), nombres = [...gente(), yo].filter(Boolean), partes = new Map(datos.mensajes.map(m => [m, trozos(m.texto, nombres)])), paraMi = m => m.usuario !== datos.yo && esPara(partes.get(m), yo);
     if (puestos !== null) { const m = datos.mensajes.findLast(m => m.id > ya && paraMi(m)); if (m) alMencion(m); }
     puestos = clave;
     lista.replaceChildren(...(datos.mensajes.length ? datos.mensajes.map(m => h("li" + (m.usuario === datos.yo ? ".mio" : paraMi(m) ? ".para-mi" : ""), {}, h("div", {}, h("b" + color(m.usuario), {}, m.nombre), " ", h("small.num", {}, cuando(m.momento)),
       (admin || m.usuario === datos.yo) && h("button.liso", { "aria-label": `Borrar el mensaje de ${m.nombre}`, onclick: () => confirm("¿Borrar este mensaje?") && prueba({ borrar: m.id }) }, "Borrar")), h("p", {}, partes.get(m).map(([t, a]) => a ? h("b.arroba", {}, t) : t))))
       : [h("li.suave", {}, "Aún no hay mensajes. Escribe el primero.")]));
-    if (abajo) lista.scrollTop = lista.scrollHeight;
+    if (abajo) alFinal();
   }
-  return { nodo, lista, pintar, alFinal: () => { lista.scrollTop = lista.scrollHeight; }, vacio: () => puestos === null, falla: m => { lista.replaceChildren(h("li.suave", {}, m)); } };
+  return { nodo, lista, pintar, alFinal, vacio: () => puestos === null, falla: m => { lista.replaceChildren(h("li.suave", {}, m)); } };
 }
