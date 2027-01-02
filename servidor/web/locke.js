@@ -1,9 +1,9 @@
 // La vista de un locke: jugadores, rutas, niveles, cementerio, cajas, historial y chat. La usan la web (app.js) y la app para jugar (jugar/app.js).
 // Todo el texto que viene de fuera se pinta con nodos de texto, nunca como HTML.
-import { esPara, sugerencias, trozos } from "/menciones.js";
 import { TIPOS, tiposDe } from "./calcula.js";
 import { barra } from "./barra.js";
 import { calculadora } from "./calculadora.js";
+import { charla, cuando } from "./charla.js";
 import { columnas, elegirColumnas, leerColumnas } from "./columnas.js";
 import { visor } from "./directo.js";
 import { pendientes, pestanaTorneos, trofeos } from "./torneo.js";
@@ -27,7 +27,6 @@ let pestana = "rutas", cajasDe = null, datos = null;
 const ficha = h("dialog", { onclick: e => { if (e.target === ficha) ficha.close(); } });
 const especie = n => T.especies[n] || "¿?";
 const lugar = n => T.lugares[n] || (n >= 2000 ? "Intercambio o regalo" : "Lugar desconocido");
-const cuando = t => new Date(t * 1000).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const soloDia = t => new Date(t * 1000).toLocaleDateString("es-ES", { day: "numeric", month: "long" });
 const limite = t => new Date(t * 1000).toLocaleString("es-ES", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const reloj = s => `${Math.floor(s / 3600)} h ${String(Math.floor(s / 60) % 60).padStart(2, "0")} min`;
@@ -489,42 +488,7 @@ const danos = () => { calc ??= calculadora({ h, T, sprite, datos: () => datos, s
 const PESTANAS = { rutas: ["Rutas", rutas], huevos: ["Huevos", huevos], cajas: ["Cajas", cajas], cementerio: ["Cementerio", cementerio], intercambios: ["Intercambios", intercambios], niveles: ["Niveles máximos", niveles], calculadora: ["Calculadora", danos], torneos: ["Torneos", torneos], historial: ["Historial", historial] };
 
 // --- chat ---
-const lista = h("ul.chat", { "aria-live": "polite", "aria-label": "Mensajes" }), errChat = h("p.error", { role: "alert" }), escribe = h("input", { maxLength: 400, placeholder: "Mensaje o @alguien", "aria-label": "Mensaje", autocomplete: "off", enterKeyHint: "send" }), sugiere = h("div.sugiere", { role: "listbox", "aria-label": "Mencionar a", hidden: true });
-const manda = async d => { errChat.textContent = ""; try { await api(`/lockes/${id}/chat`, d); await cargar(); return true; } catch (e) { errChat.textContent = e.message; } };
-const chat = h("section.panel.charla", {}, h("h2", {}, "Chat"), lista, h("form.fila.escribir", { onsubmit: async ev => {
-  ev.preventDefault();
-  const t = escribe.value.trim(), b = ev.target.lastChild;
-  if (!t || b.disabled) return;
-  b.disabled = true;
-  if (await manda({ texto: t })) { escribe.value = ""; lista.scrollTop = lista.scrollHeight; }
-  b.disabled = false;
-} }, escribe, h("button.principal", { type: "submit" }, "Enviar")), sugiere, errChat);
-const gente = () => [...new Set([...datos.jugadores, ...datos.mensajes.map(m => ({ id: m.usuario, nombre: m.nombre }))].filter(j => j.id !== datos.yo).map(j => j.nombre))];
-const miNombre = () => (datos.jugadores.find(j => j.id === datos.yo) || datos.mensajes.find(m => m.usuario === datos.yo))?.nombre;
-/** Al escribir una @ salen los nombres: se tocan, o se eligen con las flechas y Tab o Intro. */
-let elegida = 0;
-function sugerir() {
-  const s = datos && sugerencias(escribe.value.slice(0, escribe.selectionStart), gente());
-  sugiere.hidden = !s?.valen.length;
-  sugiere.replaceChildren(...(s?.valen || []).map((n, i) => h("button", { type: "button", role: "option", "aria-selected": String(i === elegida), onpointerdown: ev => ev.preventDefault(), onclick: () => completa(s, n) }, "@" + n, (n === "everyone" || n === "all") && h("small", {}, " a todos"))));
-  return s;
-}
-function completa({ desde, escrito }, n) {
-  escribe.setRangeText(n + " ", desde, desde + escrito.length, "end");
-  elegida = 0; sugiere.hidden = true; escribe.focus();
-}
-escribe.addEventListener("input", () => { elegida = 0; sugerir(); });
-escribe.addEventListener("blur", () => sugiere.hidden = true);
-escribe.addEventListener("keydown", ev => {
-  if (sugiere.hidden) return;
-  const s = sugerir(), n = s?.valen.length;
-  if (!n) return;
-  if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { elegida = (elegida + (ev.key === "ArrowDown" ? 1 : n - 1)) % n; sugerir(); }
-  else if (ev.key === "Escape") sugiere.hidden = true;
-  else if (ev.key === "Tab" || ev.key === "Enter" && s.valen[elegida].toLowerCase() !== s.escrito.toLowerCase()) completa(s, s.valen[elegida]);
-  else return;
-  ev.preventDefault();
-});
+const { nodo: chat, lista, pintar: pintarChat } = charla({ h, admin, alLeer, alMencion: avisaMencion, manda: async d => { await api(`/lockes/${id}/chat`, d); await cargar(); } });
 /** Si te mencionan y el chat no se ve, el mensaje sale encima. */
 const suelta = h("div.recuerdo.mencion.suelta", { role: "status", hidden: true, onclick: () => { suelta.hidden = true; chat.scrollIntoView({ block: "center", behavior: "smooth" }); } });
 let relojSuelta = 0;
@@ -533,20 +497,6 @@ function avisaMencion(m) {
   if (r.height && r.bottom > 60 && r.top < innerHeight - 60) return;
   suelta.replaceChildren(h("span.icono", { "aria-hidden": "true" }, "💬"), h("b", {}, `${m.nombre} en el chat`), h("span", {}, m.texto)); suelta.hidden = false;
   clearTimeout(relojSuelta); relojSuelta = setTimeout(() => suelta.hidden = true, 12000);
-}
-let puestos = null;
-function pintarChat() {
-  const clave = datos.mensajes.map(m => m.id).join();
-  alLeer(datos.mensajes.at(-1)?.id || 0);
-  if (clave === puestos) return;                     // sin tocar nada si no hay novedades: no se pierde por dónde ibas leyendo
-  const abajo = puestos === null || lista.scrollHeight - lista.scrollTop - lista.clientHeight < 40;
-  const ya = Number(puestos?.split(",").at(-1)), yo = miNombre(), nombres = [...gente(), yo].filter(Boolean), partes = new Map(datos.mensajes.map(m => [m, trozos(m.texto, nombres)])), paraMi = m => m.usuario !== datos.yo && esPara(partes.get(m), yo);
-  if (puestos !== null) { const m = datos.mensajes.findLast(m => m.id > ya && paraMi(m)); if (m) avisaMencion(m); }
-  puestos = clave;
-  lista.replaceChildren(...(datos.mensajes.length ? datos.mensajes.map(m => h("li" + (m.usuario === datos.yo ? ".mio" : paraMi(m) ? ".para-mi" : ""), {}, h("div", {}, h("b" + color(m.usuario), {}, m.nombre), " ", h("small.num", {}, cuando(m.momento)),
-    (admin || m.usuario === datos.yo) && h("button.liso", { "aria-label": `Borrar el mensaje de ${m.nombre}`, onclick: () => confirm("¿Borrar este mensaje?") && manda({ borrar: m.id }) }, "Borrar")), h("p", {}, partes.get(m).map(([t, a]) => a ? h("b.arroba", {}, t) : t))))
-    : [h("li.suave", {}, "Aún no hay mensajes. Escribe el primero.")]));
-  if (abajo) lista.scrollTop = lista.scrollHeight;
 }
 
 const porContestar = () => datos.intercambios.filter(x => x.a === datos.yo && x.estado === "propuesto").length, PENDIENTE = { intercambios: porContestar, torneos: () => pendientes(datos) };
@@ -572,7 +522,7 @@ function pintarLocke() {
     hoja.querySelectorAll(".tabla").forEach((t, i) => iba[i] && t.scrollTo({ left: iba[i], behavior: "instant" }));
   }
   chat.hidden = false;
-  pintarChat();
+  pintarChat(datos);
   repasarFicha();
 }
 

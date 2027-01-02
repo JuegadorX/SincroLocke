@@ -6,6 +6,7 @@ import { Juego } from "./juego.js";
 import { medir } from "./medir.js";
 import { pedir, Rechazado } from "./red.js";
 import { h, sprite, vistaLocke } from "/locke.js";
+import { charla } from "/charla.js";
 import { cabecera, volverALista } from "/marco.js";
 import { novedades, version } from "/novedades.js";
 
@@ -218,9 +219,9 @@ function jugar(l, clave) {
     h("div.rombo", {}, tecla("X", "x"), tecla("Y", "y"), tecla("A", "a"), tecla("B", "b")));
   const capa = h("div.capa", {}, h("section.panel", {}, h("h2", {}, l.nombre), h("p", { role: "status" }, "Abriendo…")));
   let texto = "Aún no se ha enviado nada.", reloj = 0;
-  const teVen = h("p", { hidden: true }), botonChat = h("button", { onclick: ev => ver(ev) }, "Ver el locke y el chat");
-  const alChat = n => { globo.hidden = !n; globo.textContent = `💬 ${n > 99 ? "99+" : n}`; botonChat.textContent = "Ver el locke y el chat" + (n ? ` (${n === 1 ? "1 mensaje nuevo" : `${n} mensajes nuevos`})` : ""); };
-  const alMirar = l => { ojo.textContent = l.length ? `👁${l.length}` : ""; teVen.hidden = !l.length; teVen.textContent = `Te están viendo: ${l.join(", ")}`; };
+  const teVen = h("p.ven", {}, "Ahora no te ve nadie en directo."), botonLocke = h("button", { onclick: ev => ver(ev) }, "Ver el locke");
+  const alChat = n => { globo.hidden = !n; globo.textContent = `💬 ${n > 99 ? "99+" : n}`; };
+  const alMirar = l => { ojo.textContent = l.length ? `👁${l.length}` : ""; teVen.classList.toggle("hay", l.length > 0); teVen.replaceChildren(...(l.length ? ["👁 Te ven en directo: ", h("b", {}, l.join(", "))] : ["Ahora no te ve nadie en directo."])); };
   const avisa = (tipo, t) => {
     if (tipo === "roto") return void capa.replaceChildren(h("section.panel", {}, h("h2", {}, "Algo ha fallado"), h("p", {}, t), h("button.principal", { onclick: volver }, "Volver"))), capa.hidden = false;
     punto.className = "punto " + tipo;
@@ -262,21 +263,29 @@ function jugar(l, clave) {
   };
   /** Ha abierto el chat: las menciones ya las ha leído. */
   const leidas = () => { esperan.splice(0, esperan.length, ...esperan.filter(x => x.tipo !== "mencion")); if (visible?.tipo === "mencion") quita(true); };
+  /** El chat del menú. Es siempre el mismo: lo que se deja a medias de escribir sigue ahí al volver a abrirlo. */
+  const chat = charla({ h, manda: async d => { await pedir(`/lockes/${l.id}/chat`, { token: sesion.token, datos: d }); await traeChat(); }, alLeer: n => { if (n > (j.envio.leido || 0) || !globo.hidden) j.envio.lee(n); leidas(); } });
+  let chatA = -Infinity;
+  const traeChat = async () => { chatA = performance.now(); const d = await pedir(`/lockes/${l.id}/chat`, { token: sesion.token }); if (chatVisible()) chat.pintar(d); };
+  const chatVisible = () => chat.nodo.isConnected && !capa.hidden && !document.hidden;
+  const repasaChat = () => { if (chatVisible() && performance.now() - chatA > 4000) traeChat().catch(e => chat.vacio() && chat.falla(e.message)); };
+  setInterval(repasaChat, 1000);                       // al salir del juego se recarga la página
   const volver = () => { partida = null; alLocke(l.id); };
   const dejar = async () => { j.parar(); capa.replaceChildren(h("section.panel", {}, h("p", { role: "status" }, "Guardando y enviando…"))); capa.hidden = false; await j.salir(); volver(); };
   const pausa = titulo => {
     j.parar();
     const nota = h("p.suave", { role: "status" }, texto);
-    capa.replaceChildren(h("section.panel", {}, h("h2", {}, titulo),
-      h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando"),
-      botonChat,
+    capa.replaceChildren(h("div.parada", {}, h("section.panel.sigue", {}, h("h2", {}, titulo), teVen,
+      h("button.principal.grande", { onclick: () => { capa.hidden = true; j.seguir(); } }, "Seguir jugando")), chat.nodo, h("section.panel.opciones", {},
+      botonLocke,
       volumen(1),
       !raton() && h("label.casilla", {}, h("input", { type: "checkbox", checked: ajustes.ocultos, onchange: ev => { ajustes.ocultos = ev.target.checked; despeja(); guardarAjustes().catch(() => {}); } }), "Juego con mando: ocultar los botones de la pantalla"),
       h("button", { onclick: botones }, "Configurar botones"),
       h("small", {}, "El juego se guarda solo cada minuto."),
       h("button", { onclick: dejar }, "Guardar y salir"),
-      teVen, nota, h("small", {}, j.rinde()), prueba()));
-    capa.hidden = false;
+      nota, h("small", {}, j.rinde()), prueba())));
+    capa.hidden = false; capa.scrollTop = 0;
+    chat.alFinal(); chatA = -Infinity; repasaChat();
   };
   /** «No me acelera»: unos números para saber si es el procesador, el navegador o la app. */
   const prueba = () => {
@@ -295,7 +304,7 @@ function jugar(l, clave) {
       const v = await verLocke(l.id, { botones: () => [h("button.principal", { onclick: () => { v.cerrar(); pausa("Pausa"); } }, "Volver al juego")] }, n => { j.envio.lee(n); leidas(); });
       ev.target.disabled = false;
       capa.replaceChildren(h("div.mirador", {}, v.nodo)); capa.scrollTop = 0;
-    } catch (e) { ev.target.disabled = false; capa.querySelector("[role=status]").textContent = e.message; }
+    } catch (e) { ev.target.disabled = false; capa.querySelector(".opciones [role=status]:not([hidden])").textContent = e.message; }
   };
   const botones = () => {
     const vuelve = () => { j.mandos.configurar(); capa.hidden = false; pausa("Pausa"); };

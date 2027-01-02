@@ -687,6 +687,9 @@ def test_chat(m, monkeypatch):
     assert [di(m.ana, **d).status_code for d in ({}, dict(texto=""), dict(texto="   "), dict(texto="x" * 401), dict(texto="a\nb"), dict(texto=3), dict(texto="a", borrar=1))] == [400] * 7
     assert [di(c, texto=t).status_code for c, t in ((m.ana, " <b>hola</b> "), (m.jefe, "buenas"), (m.lanz, "desde el móvil"))] == [200] * 3
     assert lee() == lee(m.lanz) == [("ana", "<b>hola</b>"), ("jefe", "buenas"), ("ana", "desde el móvil")]
+    solo, todo = (m.lanz.get(f"/api/lockes/{m.id}{x}").json() for x in ("/chat", ""))          # el menú del juego pide solo el chat
+    assert solo == dict(yo=todo["yo"], mensajes=todo["mensajes"], jugadores=sorted(({k: j[k] for k in ("id", "nombre", "color")} for j in todo["jugadores"]), key=lambda j: j["color"]))
+    assert eva.get(f"/api/lockes/{m.id}/chat").status_code == 404 and m.nuevo().get(f"/api/lockes/{m.id}/chat").status_code == 401
     uno, dos, tres = [x["id"] for x in m.ver()["mensajes"]]
     assert di(m.ana, borrar=dos).status_code == 404 and di(m.ana, borrar=uno).status_code == di(m.jefe, borrar=tres).status_code == 200
     assert lee() == [("jefe", "buenas")]

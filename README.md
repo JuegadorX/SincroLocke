@@ -25,7 +25,7 @@ Entra en la web del grupo, pulsa **Crear cuenta** y, si hay un locke público, d
 
 **Guardar y salir** te devuelve al locke. Si ya has entrado en la web, no hace falta escribir la contraseña otra vez en ese navegador, y al cerrar la sesión en un sitio se cierra en los dos.
 
-La página del locke es la misma en la web, en la app y en el menú de pausa ☰ (**Ver el locke y el chat**): jugadores, rutas, niveles, cementerio, cajas, historial y chat.
+La página del locke es la misma en la web, en la app y en el menú de pausa ☰ (**Ver el locke**): jugadores, rutas, niveles, cementerio, cajas, historial y chat.
 
 ### Avisos mientras juegas
 
@@ -65,11 +65,11 @@ Cada medalla da **10 Carameloraros**. El servidor cuenta las medallas que lleva 
 
 ### Ver la pantalla de otro en directo
 
-Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando esa persona está jugando. Puedes abrir hasta cuatro a la vez y poner cualquiera a pantalla completa. Van las dos pantallas, sin sonido, a unas 5 imágenes por segundo o menos según la conexión y el dispositivo. Cualquiera del locke puede mirar sin pedir permiso, y quien juega ve cuántos le miran junto al botón ☰.
+Debajo del equipo de cada jugador está **Ver en directo**. Se enciende cuando esa persona está jugando. Puedes abrir hasta cuatro a la vez y poner cualquiera a pantalla completa. Van las dos pantallas, sin sonido, a unas 5 imágenes por segundo o menos según la conexión y el dispositivo. Cualquiera del locke puede mirar sin pedir permiso, y quien juega ve cuántos le miran junto al botón ☰ y, dentro de ese menú, quiénes son.
 
 Las imágenes pasan por la Raspberry y gastan en torno a 0,6 Mbps de subida por espectador, algo más si ve varias. Por eso hay un máximo de 12 personas mirando a la vez, que se cambia en `servidor/pantallas.py`. Si no mira nadie, no se envía nada.
 
-Mientras juegas, un 💬 junto al ☰ dice cuántos mensajes nuevos hay en el chat. Se pone a cero al abrirlo.
+Mientras juegas, un 💬 junto al ☰ dice cuántos mensajes nuevos hay en el chat. Al abrir ese menú se ve el chat y se puede responder sin salir del juego.
 
 En el chat se puede mencionar a alguien con `@usuario`, o a todos con `@everyone` o `@all`. Al escribir la @ salen los nombres. A quien esté jugando le aparece el mensaje encima del juego, sin salir ni pausar; tarda como mucho unos 10 segundos.
 

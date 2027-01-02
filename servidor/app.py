@@ -510,6 +510,14 @@ def crear_app(carpeta, hosts=()):
         avisar(l["id"], [])
         return JSONResponse({})
 
+    def quienes(l):
+        """Los del locke con su color: el mismo que les da `jugadores`, que los ordena igual."""
+        q = db.todo("SELECT id,nombre FROM usuarios WHERE id IN (SELECT usuario FROM jugadores WHERE locke=?1 UNION SELECT usuario FROM miembros WHERE locke=?1) ORDER BY nombre", l["id"])
+        return [dict(x, color=i % 8) for i, x in enumerate(q)]
+
+    def mensajes(l):
+        return db.todo("SELECT m.id,m.usuario,u.nombre,m.momento,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? ORDER BY m.id DESC LIMIT 100", l["id"])[::-1]
+
     async def ver(req):
         u = mira(req)
         l = el_locke(req, u)
@@ -528,7 +536,7 @@ def crear_app(carpeta, hosts=()):
             x["datos"] = json.loads(x["datos"])
         return JSONResponse(dict(
             yo=u["id"], locke=dict({k: l[k] for k in ("id", "nombre", "desde_bolas", "creado", "intercambios")}, comun=bool(l["parche"]), roms=db.uno("SELECT count(*) n FROM roms WHERE locke=?", l["id"])["n"]), jugadores=jug, historial=his, torneos=cuadro.lista(db, l["id"], u["id"]),
-            mensajes=db.todo("SELECT m.id,m.usuario,u.nombre,m.momento,m.texto FROM mensajes m JOIN usuarios u ON u.id=m.usuario WHERE m.locke=? ORDER BY m.id DESC LIMIT 100", l["id"])[::-1],
+            mensajes=mensajes(l),
             intercambios=[dict(x, doy=json.loads(x["doy"]), pido=json.loads(x["pido"])) for x in db.todo(
                 "SELECT id,de,a,doy,pido,estado,momento FROM intercambios WHERE locke=? AND estado<>'cancelado' ORDER BY estado='hecho', id DESC LIMIT 60", l["id"])],
             encuentros=db.todo("SELECT id,usuario,lugar,uid,especie,nivel,shiny,momento,capturado,repetido FROM encuentros WHERE locke=? AND anulado=0 ORDER BY id", l["id"]),
@@ -654,9 +662,11 @@ def crear_app(carpeta, hosts=()):
         return JSONResponse({})
 
     async def chat(req):
-        """Con `texto`, escribe. Con `borrar`, quita un mensaje: cada uno los suyos, y el administrador, todos."""
+        """Con GET, los mensajes y lo justo para pintarlos. Con `texto`, escribe. Con `borrar`, quita un mensaje: cada uno los suyos, y el administrador, todos."""
         u = mira(req)
         l = el_locke(req, u)
+        if req.method != "POST":
+            return JSONResponse(dict(yo=u["id"], jugadores=quienes(l), mensajes=mensajes(l)))
         d = v.dic(await cuerpo(req, 4096), dict(texto=lambda x: v.texto(x, 400).strip(), borrar=v.rango(1, 2**53)), ("texto", "borrar"))
         if len(d) != 1 or d.get("texto") == "":
             raise v.Invalido("Escribe algo.")
@@ -881,7 +891,7 @@ def crear_app(carpeta, hosts=()):
         Route("/api/lockes", lockes, methods=["GET", "POST"]), Route(L, ver), Route(L + "/parche", parche, methods=["GET", "PUT"]), Route(L + "/roms", roms, methods=["POST"]),
         Route(L + "/aprende", aprende, methods=["POST"]), Route(L + "/aprende/{usuario:int}", aprende), Route(L + "/aprende/{usuario:int}/{uid}", aprende),
         Route(L + "/torneo", torneo, methods=["POST"]), Route(L + "/torneo/{torneo:int}", torneo, methods=["POST"]),
-        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/avisos/{usuario:int}", ver_avisos), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/evento", devolver, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["POST"]),
+        Route(L + "/directo", directo), Route(L + "/miembros", miembros, methods=["GET", "POST"]), Route(L + "/cajas/{usuario:int}", cajas), Route(L + "/pantalla/{usuario:int}", mirar), Route(L + "/anular", anular, methods=["POST"]), Route(L + "/avisos/{usuario:int}", ver_avisos), Route(L + "/repetido", repetido, methods=["POST"]), Route(L + "/evento", devolver, methods=["POST"]), Route(L + "/revisar", revisar, methods=["POST"]), Route(L + "/chat", chat, methods=["GET", "POST"]),
         Route("/api/cliente/entrar", entrar_cliente, methods=["POST"]), Route("/api/cliente/pase", pase, methods=["POST"]), Route("/api/cliente" + L[4:] + "/datos", datos, methods=["POST"]),
         Route("/api/cliente" + L[4:] + "/pantalla", pantalla, methods=["POST", "PUT"]),
         Route("/api/cliente" + L[4:] + "/partida", abrir_partida, methods=["GET", "POST"]), Route("/api/cliente" + L[4:] + "/partida/{tipo}", partida, methods=["GET", "PUT"]),
